@@ -1,0 +1,29 @@
+mod keybinds;
+mod assets;
+mod components;
+mod colors;
+
+use gpui::{prelude::*, px, size, App, Application, Bounds, WindowBounds, WindowOptions};
+use keybinds::bind_keys;
+use assets::Assets;
+use components::AppLayout;
+use std::env::home_dir;
+
+fn main() {
+    Application::new().with_assets(Assets).run(|cx: &mut App| {
+        bind_keys(cx);
+
+        let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);
+        let home_path = home_dir().expect("Could not get the user home directory");
+
+        let _window = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |_win, cx| cx.new(|cx| AppLayout::build(cx, home_path))
+        ).unwrap();
+
+        // focus the correct pane
+    });
+}
