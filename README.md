@@ -4,7 +4,8 @@ This is a personal project to get my hands dirty with [gpui](https://www.gpui.rs
 The goal is to have a simple file manager that's easy to navigate with vim-like keybindings (similar to TUIs like `lf` or `ranger`).
 
 Wishlist and goals:
-- [ ] Moving within folders (`hjkl`, `gg`, `G`, `<ctrl>-d/<ctrl>-u`, `g-` for previous file)
+- [ ] Three-pane layout (ranger-like)
+- [ ] Moving within folders (`hjkl`, `gg`, `G`, `<ctrl>-d/<ctrl>-u`, `<ctrl>-o/<ctrl>-i`)
 - [ ] Open files (`<enter>`)
 - [ ] Show file/folder info (in the bottom info bar)
 - [ ] Sidebar with list of devices (use special marks or `gd` to focus and `j/k <enter>` to move and open)
@@ -19,3 +20,5 @@ Wishlist and goals:
 - [ ] File previews
 - [ ] Drag and drop
 - [ ] Bulk rename
+- [ ] Other layout options
+- [ ] Theming (colors)
