@@ -21,7 +21,6 @@ impl Render for TabPath {
             .gap_1()
             .p_1()
             .bg(colors::BACKGROUND_ALT)
-            .text_size(px(12.0))
             .children(
                 self.path.components()
                     .filter(|comp| match comp {

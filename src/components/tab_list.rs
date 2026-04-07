@@ -32,7 +32,6 @@ impl Render for TabList {
                         .rounded_b(px(0.0))
                         .bg(colors::BACKGROUND)
                         .px_2()
-                        .text_size(px(12.0))
                         .child(tab_entity.read(cx).get_name())
                 ).collect::<Vec<Div>>()
             )

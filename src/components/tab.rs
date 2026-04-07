@@ -1,12 +1,22 @@
-use std::path::PathBuf;
+use std::{fs::{self}, path::PathBuf};
+use anyhow::Result;
+use crate::structs::QuickItem;
 
 pub struct Tab {
-    pub path: PathBuf
+    pub path: PathBuf,
+    pub items: Vec<QuickItem>
 }
 
 impl Tab {
-    pub fn new(path: PathBuf) -> Self {
-        Self { path: path }
+    pub fn build(path: PathBuf) -> Result<Self> {
+        let items = fs::read_dir(path.clone())?;
+        let mut entries = items
+            .map(|it| it.unwrap().into())
+            .collect::<Vec<QuickItem>>();
+            
+        entries.sort();
+        
+        Ok(Self { path: path, items: entries })
     }
 
     pub fn get_name(&self) -> String {

@@ -2,6 +2,7 @@ mod keybinds;
 mod assets;
 mod components;
 mod colors;
+mod structs;
 
 use gpui::{prelude::*, px, size, App, Application, Bounds, WindowBounds, WindowOptions};
 use keybinds::bind_keys;

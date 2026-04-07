@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use gpui::{div, rgb, App, AppContext, Context, Entity, ParentElement, Render, Styled};
+use gpui::{App, AppContext, Context, Entity, ParentElement, Render, Styled, div, px, rgb};
 use crate::{colors, components::{tab_layout::TabLayout, Sidebar, Tab, TabList}};
 
 pub struct AppLayout {
@@ -12,7 +12,7 @@ pub struct AppLayout {
 
 impl AppLayout {
     pub fn build(cx: &mut Context<Self>, starting_path: PathBuf) -> Self {
-        let tabs = vec![cx.new(|cx| Tab::new(starting_path))];
+        let tabs = vec![cx.new(|cx| Tab::build(starting_path).unwrap())];
         Self {
             tabs: tabs.clone(),
             curtab: 0,
@@ -30,6 +30,7 @@ impl Render for AppLayout {
             .flex_row()
             .bg(colors::BACKGROUND)
             .text_color(colors::TEXT_COLOR)
+            .text_size(px(12.0))
             .w_full()
             .h_full()
             .child(self.sidebar_view.clone())
