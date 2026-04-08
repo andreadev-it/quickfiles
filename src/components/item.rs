@@ -1,4 +1,4 @@
-use gpui::{FocusHandle, Focusable, ParentElement, Render, Styled, div, prelude::*, px };
+use gpui::{FocusHandle, Focusable, FontWeight, ParentElement, Render, Styled, div, prelude::*, Font };
 use crate::{colors, structs::{ItemType, QuickItem}};
 
 pub struct Item {
@@ -25,7 +25,10 @@ impl Render for Item {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         div()
             .track_focus(&self.focus_handle(cx))
-            .when(self.entry.item_type == ItemType::Directory, |d| d.text_color(colors::TEXT_COLOR_DIR))
+            .when(self.entry.item_type == ItemType::Directory, 
+                |d| d.text_color(colors::TEXT_COLOR_DIR)
+                    .font_weight(FontWeight::BOLD)
+            )
             .px_2()
             .child(self.entry.file_name.clone())
     }

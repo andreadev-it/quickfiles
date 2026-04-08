@@ -1,20 +1,29 @@
-use std::path::{Path, PathBuf};
-use gpui::{div, px, ParentElement, Render, Styled};
+use std::path::{Component, Path, PathBuf};
+use gpui::{App, Entity, InteractiveElement, MouseButton, ParentElement, Render, Styled, div, px};
 
-use crate::colors;
+use crate::{colors, components::TabData};
 
 pub struct TabPath {
-    path: PathBuf
+    tab_data: Entity<TabData>
 }
 
 impl TabPath {
-    pub fn new(path: PathBuf) -> Self {
-        Self { path: path }
+    pub fn new(tab_data: Entity<TabData>) -> Self {
+        Self { tab_data }
+    }
+    
+    fn on_crumb_clicked(&self, new_path: PathBuf, cx: &mut App) {
+        println!("Clicked on breadcrumb. New path: {:?}", &new_path);
+        self.tab_data.update(cx, |tab, cx| {
+            tab.change_path(new_path);
+            cx.notify();
+        });
     }
 }
 
 impl Render for TabPath {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        let path = &self.tab_data.read(cx).path;
         div()
             .flex()
             .flex_row()
@@ -22,17 +31,26 @@ impl Render for TabPath {
             .p_1()
             .bg(colors::BACKGROUND_ALT)
             .children(
-                self.path.components()
-                    .filter(|comp| match comp {
-                        std::path::Component::Normal(_) => true,
-                        std::path::Component::Prefix(_) => true,
-                        _ => false
-                    })
-                    .map(|val| div()
-                        .px_1()
-                        .bg(colors::BACKGROUND)
-                        .rounded_md()
-                        .child(val.as_os_str().to_string_lossy().to_string())
+                path.components()
+                    .map(|val| {
+                        let mut cur_path = PathBuf::new();
+                        for comp in path.components().take_while(|el| el != &val) {
+                            cur_path.push(comp);
+                        }
+                        cur_path.push(val);
+                        
+                        div()
+                            .px_1()
+                            .bg(colors::BACKGROUND)
+                            .rounded_md()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(
+                                    move |el, event, win, cx| Self::on_crumb_clicked(el, cur_path.clone(), cx)
+                                )
+                            )
+                            .child(val.as_os_str().to_string_lossy().to_string())
+                        }
                     )
             )
     }

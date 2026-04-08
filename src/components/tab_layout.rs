@@ -1,23 +1,66 @@
-use crate::{colors, components::{FilesPane, Tab, tab_path::TabPath}};
+use crate::{colors, components::{FilesPane, TabData, tab_path::TabPath}};
 use gpui::{div, prelude::*, px, App, Entity, FocusHandle, Focusable, ParentElement, StatefulInteractiveElement, Styled};
 
 pub struct TabLayout {
-    pub tab: Entity<Tab>,
+    pub tab_data: Entity<TabData>,
     pub tab_path: Entity<TabPath>,
     pub files_pane: Entity<FilesPane>,
+    pub parent_pane: Entity<FilesPane>,
     pub focus_handle: FocusHandle
 }
 
 impl TabLayout {
-    pub fn new(tab: Entity<Tab>, cx: &mut Context<Self>) -> Self {
+    pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
+        let path = tab.read(cx).path.clone();
+        let parent_opt = path.parent().map(|p| p.to_path_buf());
+        
+        // main files pane
         let tab_clone = tab.clone();
-        let tab_obj = tab.read(cx);
-        let pathb = tab_obj.path.clone();
+        let files_pane = cx.new(|cx| FilesPane::new(tab_clone, Some(path), cx));
+        
+        files_pane.update(cx, |pane, _| {
+            let _ = pane.load_folder();
+        });
+        
+        // parent folder pane
+        let tab_clone = tab.clone();
+        let parent_pane = cx.new(
+            |cx| FilesPane::new(tab_clone, parent_opt, cx)
+        );
+        
+        parent_pane.update(cx, |parent, _| {
+            let _ = parent.load_folder();
+        });
+        
+        let tab_clone = tab.clone();
+        cx.observe(&tab, move |tab_layout, tab_data, cx| {
+            println!("Path changed");
+            
+            let path = tab_clone.read(cx).path.clone();
+            let path_clone = path.clone();
+            let parent_opt = path_clone.parent().map(|p| p.to_path_buf());
+            
+            tab_layout.files_pane.update(cx,|pane, cx| {
+                pane.path = Some(path);
+                pane.load_folder();
+                cx.notify();
+            });
+            
+            tab_layout.parent_pane.update(cx, move |pane, cx| {
+                pane.path = parent_opt;
+                pane.load_folder();
+                cx.notify();
+            });
+            
+            cx.notify();
+        }).detach();
 
+        let tab_clone = tab.clone();
         Self {
-            tab: tab,
-            tab_path: cx.new(|cx| TabPath::new(pathb)),
-            files_pane: cx.new(|cx| FilesPane::new(tab_clone, cx)),
+            tab_data: tab.clone(),
+            tab_path: cx.new(|_| TabPath::new(tab_clone)),
+            files_pane,
+            parent_pane,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -39,16 +82,16 @@ impl Render for TabLayout {
                 self.tab_path.clone()
             )
             .child(
-                self.files_pane.clone()
-                // div()
-                //     .id("element-list")
-                //     .flex()
-                //     .flex_col()
-                //     .flex_grow()
-                //     .flex_basis(px(0.0))
-                //     .overflow_y_scroll()
-                //     .track_focus(&self.focus_handle(cx))
-                //     .child("1. test\n2. test\n3. test\n4. test\n5. test\n6. test\n7. test\n8. test\n9. test\n10. test\n11. test\n12. test\n13. test\n")
+                div()
+                    .id("panes")
+                    .flex()
+                    .flex_row()
+                    .flex_basis(px(0.0))
+                    .flex_grow()
+                    .overflow_y_scroll()
+                    .child(self.parent_pane.clone())
+                    .child(self.files_pane.clone())
+                    .child(div().flex_grow().flex_basis(px(0.0)).child("Preview"))
             )
             .child(
                 div()

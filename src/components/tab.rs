@@ -1,31 +1,24 @@
-use std::{fs::{self}, path::PathBuf};
-use anyhow::Result;
-use crate::structs::QuickItem;
+use std::path::PathBuf;
 
-pub struct Tab {
+pub struct TabData {
+    pub id: usize,
     pub path: PathBuf,
-    pub items: Vec<QuickItem>
 }
 
-impl Tab {
-    pub fn build(path: PathBuf) -> Result<Self> {
-        let items = fs::read_dir(path.clone())?;
-        let mut entries = items
-            .map(|it| it.unwrap().into())
-            .collect::<Vec<QuickItem>>();
-            
-        entries.sort();
-        
-        Ok(Self { path: path, items: entries })
+impl TabData {
+    pub fn new(id: usize, path: PathBuf) -> Self {
+        Self {
+            id, 
+            path,
+        }
+    }
+    
+    pub fn change_path(&mut self, new_path: PathBuf) {
+        self.path = new_path;
     }
 
     pub fn get_name(&self) -> String {
         let first_chars = self.path.components()
-            .filter(|comp| match comp {
-                std::path::Component::Normal(_) => true,
-                std::path::Component::Prefix(_) => true,
-                _ => false
-            })
             .map(|comp| comp
                 .as_os_str()
                 .to_str()

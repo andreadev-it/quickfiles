@@ -1,12 +1,12 @@
 use gpui::{div, prelude::*, px, Entity, Styled, Div};
-use crate::{colors, components::Tab};
+use crate::{colors, components::TabData};
 
 pub struct TabList {
-    tabs: Vec<Entity<Tab>>
+    tabs: Vec<Entity<TabData>>
 }
 
 impl TabList {
-    pub fn new(tabs: Vec<Entity<Tab>>) -> Self {
+    pub fn new(tabs: Vec<Entity<TabData>>) -> Self {
         Self {
             tabs: tabs
         }
@@ -20,8 +20,6 @@ impl Render for TabList {
             .flex_row()
             .gap_1()
             .px_1()
-            .border_color(colors::BORDER_COLOR)
-            .border_b_1()
             .children(
                 self.tabs.iter().map(|tab_entity|
                     div()
@@ -30,7 +28,7 @@ impl Render for TabList {
                         .border_b_0()
                         .rounded_sm()
                         .rounded_b(px(0.0))
-                        .bg(colors::BACKGROUND)
+                        .bg(colors::BACKGROUND_ALT)
                         .px_2()
                         .child(tab_entity.read(cx).get_name())
                 ).collect::<Vec<Div>>()

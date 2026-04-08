@@ -22,7 +22,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_win, cx| cx.new(|cx| AppLayout::build(cx, home_path))
+            |_win, cx| cx.new(|cx| AppLayout::new(cx, home_path))
         ).unwrap();
 
         // focus the correct pane
