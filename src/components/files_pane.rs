@@ -1,7 +1,7 @@
 use std::{fs::{self, DirEntry}, path::PathBuf};
 use anyhow::Result;
 use gpui::{prelude::*, px, Context, Entity, Styled, StatefulInteractiveElement, FocusHandle, Focusable, ParentElement, Render, div};
-use crate::{components::{Item, TabData}, structs::QuickItem};
+use crate::{components::{Item}, structs::{QuickItem, TabData}};
 
 pub struct FilesPane {
     pub tab_data: Entity<TabData>,
