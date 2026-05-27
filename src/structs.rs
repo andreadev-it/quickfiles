@@ -1,5 +1,5 @@
-mod quick_item;
 mod app_state;
+mod quick_item;
 mod tab_data;
 
 pub use quick_item::{QuickItem,ItemType};

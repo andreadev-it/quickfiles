@@ -1,17 +1,17 @@
-use std::ops::Deref;
+use std::path::Path;
 
 use crate::{
     colors,
-    components::{FilesPane, tab_path::TabPath},
+    components::{Breadcrumbs, FilesPane, TabPath, breadcrumbs::breadcrumbs},
     structs::{AppState, TabData}
 };
-use gpui::{div, prelude::*, px, App, Entity, FocusHandle, Focusable, ParentElement, StatefulInteractiveElement, Styled};
+use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::*, px};
+
 
 pub struct TabLayout {
     pub tab_data: Option<Entity<TabData>>,
-    pub tab_path: Entity<TabPath>,
-    // pub files_pane: Entity<FilesPane>,
-    // pub parent_pane: Entity<FilesPane>,
+    // pub files_pane: Option<Entity<FilesPane>>,
+    // pub parent_pane: Option<Entity<FilesPane>>,
     pub focus_handle: FocusHandle
 }
 
@@ -30,7 +30,6 @@ impl TabLayout {
         
         Self {
             tab_data: tab,
-            tab_path: cx.new(|_| TabPath::new(tab_clone)),
             focus_handle: cx.focus_handle()
         }
         
@@ -101,9 +100,15 @@ impl Render for TabLayout {
             .flex()
             .flex_col()
             .flex_grow()
-            .child(
-                self.tab_path.clone()
-            )
+            .when_some(self.tab_data.clone(), |div, tab_data: Entity<TabData>| {
+                div.child(
+                    breadcrumbs("breadcrumbs", &tab_data.read(cx).path(cx).clone())
+                        .on_crumb_clicked(|ev, win, app| {
+                            println!("Crumb clicked event. Event data:");
+                            dbg!(ev);
+                        })
+                )
+            })
             .child(
                 div()
                     .id("panes")
