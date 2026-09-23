@@ -3,7 +3,7 @@ use gpui::AssetSource;
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed, Debug)]
-#[folder = "assets"]
+#[folder = "../assets"]
 #[include = "icons/**/*"]
 #[include = "keymaps/**/*"]
 pub struct Assets;

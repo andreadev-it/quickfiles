@@ -3949,6 +3949,18 @@ dependencies = [
 name = "quickfiles"
 version = "0.1.0"
 dependencies = [
+ "gpui",
+ "quickfiles_ui",
+]
+
+[[package]]
+name = "quickfiles_daemon"
+version = "0.1.0"
+
+[[package]]
+name = "quickfiles_ui"
+version = "0.1.0"
+dependencies = [
  "anyhow",
  "chrono",
  "gpui",
