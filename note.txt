@@ -1,0 +1,26 @@
+Zed ha implementato il drag-drop fa zed all'esplora risorse nella versione 1.15.0. Funziona in linux e macos, ma non in windows
+
+La singola Tab può o meno avere un percorso, ma deve esistere sempre almeno
+una Tab.
+
+App
+- Sidebar
+- Tablist
+- TabLayout
+    - Path
+    - FilesPane*2
+    - Preview
+- StateBar
+
+
+- add_tab()
+- change_cur_path()
+- set_cur_tab()
+- get_tab_list()
+
+
+
+Dove vanno a finire le funzioni?
+- Stato dell'app
+- App
+- funzioni sparse

@@ -1,38 +1,50 @@
 use std::path::PathBuf;
 use gpui::{App, AppContext, Context, Entity, Global};
+use uuid::Uuid;
 use crate::structs::TabData;
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
-    pub curtab: Entity<usize>
+    pub curtab: Entity<Uuid>
 }
 
 impl Global for AppState {}
 
 impl AppState {
     pub fn new(cx: &mut App) -> Self {
+        let tab = cx.new(|_| TabData::new(None));
+        let id = tab.read(cx).id.clone();
+        
         Self {
-            tabs: vec![],
-            curtab: cx.new(|_| 0)
+            tabs: vec![tab],
+            curtab: cx.new(|_| id)
         }
     }
     
-    pub fn cur_tab(&self, cx: &App) -> Option<Entity<TabData>> {
-        let idx = self.curtab.read(cx);
-        self.tabs.get(*idx).cloned()
+    pub fn cur_tab(&self, cx: &App) -> Entity<TabData> {
+        let id = self.curtab.read(cx);
+        self.tabs
+            .iter()
+            .find(|t| t.read(cx).id.eq(id))
+            .expect("In no case there should be an app without and active tab.")
+            .clone()
     }
     
-    pub fn add_tab(&mut self, path: PathBuf, cx: &mut App) {
-        let tab_id = self.tabs.len();
-        let new_tab = cx.new(|cx| TabData::new(tab_id, path, cx));
+    pub fn add_tab(&mut self, path: Option<PathBuf>, cx: &mut App) -> Uuid {
+        let tab = TabData::new(path);
+        let id = tab.id.clone();
+        let new_tab = cx.new(|_| tab);
+        
         self.tabs.push(new_tab);
+        
+        id
     }
     
-    pub fn remove_tab(&mut self, tab_id: usize, cx: &App) {
+    pub fn remove_tab(&mut self, tab_id: &Uuid, cx: &App) {
         self.tabs = self
             .tabs
             .iter()
-            .filter(|t| t.read(cx).id == tab_id)
+            .filter(|t| t.read(cx).id.eq(tab_id))
             .map(|t| t.clone())
             .collect();
     }

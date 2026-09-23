@@ -10,6 +10,7 @@ use keybinds::bind_keys;
 use assets::Assets;
 use components::AppRoot;
 use std::env::home_dir;
+use features::tabs::TabExtension;
 
 use crate::structs::AppState;
 
@@ -22,9 +23,9 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);
             
             let home_path = home_dir().expect("Could not get the user home directory");
-            let mut app_state = AppState::new(cx);
-            app_state.add_tab(home_path, cx);
+            let app_state = AppState::new(cx);
             cx.set_global(app_state);
+            cx.change_cur_path(Some(home_path));
     
             let _window = cx.open_window(
                 WindowOptions {

@@ -1,5 +1,5 @@
 use std::{path::{Path, PathBuf}, sync::Arc};
-use gpui::{App, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Window, div};
+use gpui::{App, Div, Element, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px};
 use itertools::Itertools;
 use crate::{colors, components::breadcrumbs::crumb::crumb};
 
@@ -43,42 +43,50 @@ impl Breadcrumbs {
 
 impl RenderOnce for Breadcrumbs {
     // fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let seps: Vec<Div> = (1..self.crumbs.len()).map(|_| div().child("/".to_string())).collect();
-        div()
+        self.div
             .flex()
             .flex_row()
-            .items_center()
             .p_1()
-            .gap_1()
             .bg(colors::BACKGROUND_ALT)
-            .children(
-                self.crumbs
-                    .iter()
-                    .map(|(crumb_path, crumb_label, active)| {
-                        let path = crumb_path.clone();
-                        let path_clone = path.clone();
-                        let action = self.on_crumb_clicked.clone();
-                        
-                        div().child(
-                            crumb("crumb", crumb_label)
-                                .active(*active)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    move |_, win, app| {
-                                        println!("Test");
-                                        if let Some(handler) = &action {
-                                            let evt = CrumbClickedEvent {
-                                                path: path_clone.clone()
-                                            };
-                                            handler(evt, win, app);
-                                        }
-                                    }
+            .child(
+                div()
+                    .id("breadcrumbs_inner")
+                    .flex()
+                    .flex_row()
+                    .flex_grow()
+                    .flex_basis(px(0.0))
+                    .items_center()
+                    .gap_1()
+                    .overflow_x_scroll()
+                    .children(
+                        self.crumbs
+                            .iter()
+                            .map(|(crumb_path, crumb_label, active)| {
+                                let path = crumb_path.clone();
+                                let path_clone = path.clone();
+                                let action = self.on_crumb_clicked.clone();
+                                
+                                div().child(
+                                    crumb("crumb", crumb_label)
+                                        .active(*active)
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            move |_, win, app| {
+                                                if let Some(handler) = &action {
+                                                    let evt = CrumbClickedEvent {
+                                                        path: path_clone.clone()
+                                                    };
+                                                    handler(evt, win, app);
+                                                }
+                                            }
+                                        )
+                                        .into_element()
                                 )
-                                .into_element()
-                        )
-                    })
-                    .interleave(seps.into_iter())
+                            })
+                            .interleave(seps.into_iter())
+                    )
             )
     }
 }

@@ -1,51 +1,64 @@
-use gpui::{prelude::*, Action, App, Div, FocusHandle, Focusable, MouseButton, Styled, div, px};
-use crate::{colors, features::tabs::AddTab, structs::AppState};
+use std::sync::Arc;
+use gpui::{App, Div, ElementId, Entity, InteractiveElement, Interactivity, IntoElement, MouseButton, RenderOnce, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px};
+use uuid::Uuid;
+use crate::{colors, structs::TabData};
 
-pub struct TabList {
-    focus_handle: FocusHandle
+#[derive(Clone, Debug)]
+pub struct TabClickedEvent {
+    pub id: Uuid
 }
 
-impl Focusable for TabList {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+type TabClickedEvHandler = Arc<dyn Fn(TabClickedEvent, &mut Window, &mut App) + 'static>;
+
+#[derive(IntoElement)]
+pub struct TabList {
+    div: Stateful<Div>,
+    tabs: Vec<Entity<TabData>>,
+    cur_tab_id: Uuid,
+    on_tab_clicked: Option<TabClickedEvHandler>
+}
+
+impl Styled for TabList {
+    fn style(&mut self) ->  &mut StyleRefinement {
+        self.div.style()
+    }
+}
+
+impl InteractiveElement for TabList {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.div.interactivity()
     }
 }
 
 impl TabList {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self {
-            focus_handle: cx.focus_handle()
-        }
-    }
-    
-    pub fn select_tab(tab_id: usize, cx: &mut Context<Self>) {
-        cx.update_global::<AppState, ()>(|state, cx| {
-            println!("Selecting tab {}", tab_id);
-            state.curtab.update(cx, |id, cx| {
-                id.clone_from(&tab_id);
-                cx.notify();
-            })
-        })
+    pub fn on_tab_clicked(mut self, handler: impl Fn(TabClickedEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_tab_clicked = Some(Arc::new(handler));
+        self
     }
 }
 
-impl Render for TabList {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let app_state = cx.global::<AppState>();
-        let curtab = app_state.curtab.read(cx);
-        div()
-            .id("tablist")
-            .track_focus(&self.focus_handle(cx))
+impl RenderOnce for TabList {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tabs = self.tabs
+            .iter()
+            .map(|te| {
+                let tab = te.read(cx);
+                return (tab.get_name(), tab.id)
+            })
+            .collect::<Vec<(String, Uuid)>>();
+        
+        self.div
             .flex()
-            .gap(px(0.5))
             .flex_row()
+            .gap(px(0.5))
             .items_center()
             .border_color(colors::BORDER_COLOR)
             .border_y_1()
             .children(
-                app_state.tabs.iter().enumerate().map(|(tab_id, tab_entity)| {
-                    let is_curtab = *curtab == tab_id;
-                    
+                tabs.into_iter().map(|(tab_name, tab_id)| {
+                    let is_curtab = tab_id.eq(&self.cur_tab_id);
+                    let action = self.on_tab_clicked.clone();
+
                     div()
                         .border_color(colors::BORDER_COLOR)
                         .border_r_1()
@@ -62,39 +75,30 @@ impl Render for TabList {
                             !is_curtab,
                             |d| d.cursor_pointer()
                                 .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
+                                .on_mouse_down(
+                                    MouseButton::Left, 
+                                    move |_, win, app| {
+                                        if let Some(handler) = &action {
+                                            let evt = TabClickedEvent {
+                                                id: tab_id.clone()
+                                            };
+                                            handler(evt, win, app);
+                                        }
+                                    }
+                                )
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(
-                                move |_, _e, _w, cx| Self::select_tab(tab_id, cx)
-                            )
-                        )
-                        .child(tab_entity.read(cx).get_name(cx))
-                }).collect::<Vec<Div>>()
+                        .child(tab_name)
+                })
             )
-            .child(
-                div()
-                    .id("add-tab-btn")
-                    .bg(colors::BACKGROUND_ALT)
-                    .ml_2()
-                    .my_1()
-                    .rounded_full()
-                    .h(px(18.0))
-                    .w(px(18.0))
-                    .line_height(px(0.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        |_, win, cx| {
-                            win.dispatch_action(AddTab.boxed_clone(), cx);
-                        }
-                    )
-                    .child("+")
-            )
+    }
+}
+
+
+pub fn tab_list(id: impl Into<ElementId>, cur_tab_id: Uuid, tabs: Vec<Entity<TabData>>) -> TabList {
+    TabList {
+        cur_tab_id,
+        tabs,
+        div: div().id(id),
+        on_tab_clicked: None
     }
 }

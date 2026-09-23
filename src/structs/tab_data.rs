@@ -1,32 +1,35 @@
 use std::path::PathBuf;
-use gpui::{App, Entity, AppContext};
+use uuid::Uuid;
 
 pub struct TabData {
-    pub id: usize,
-    pub path: Entity<PathBuf>,
+    pub id: Uuid,
+    pub path: Option<PathBuf>,
 }
 
 impl TabData {
-    pub fn new(id: usize, path: PathBuf, cx: &mut App) -> Self {
+    pub fn new(path: Option<PathBuf>) -> Self {
         Self {
-            id, 
-            path: cx.new(|_| path),
+            id: Uuid::new_v4(), 
+            path
         }
     }
     
-    pub fn path(&self, cx: &App) -> PathBuf {
-        self.path.read(cx).clone()
+    pub fn path(&self) -> Option<PathBuf> {
+        self.path.clone()
     }
     
-    pub fn change_path(&mut self, new_path: PathBuf, cx: &mut App) {
-        self.path.update(cx, |p, cx| {
-            p.clone_from(&new_path);
-            cx.notify();
-        });
+    pub fn change_path(&mut self, new_path: PathBuf) {
+        self.path = Some(new_path);
     }
 
-    pub fn get_name(&self, cx: &App) -> String {
-        let first_chars = self.path.read(cx).components()
+    pub fn get_name(&self) -> String {
+        if self.path.is_none() {
+            return "New Tab".to_string()
+        }
+        
+        let first_chars = self.path.clone()
+            .unwrap()
+            .components()
             .map(|comp| comp
                 .as_os_str()
                 .to_str()
