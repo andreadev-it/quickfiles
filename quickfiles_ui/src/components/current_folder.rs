@@ -66,7 +66,7 @@ impl Render for CurrentFolder {
         div()
             .flex()
             .flex_col()
-            .flex_grow()
+            .flex_grow(1.0)
             .flex_basis(px(0.0))
             .when(
                 self.error.is_none() && self.items.read(cx).len() == 0, 

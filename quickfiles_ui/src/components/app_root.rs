@@ -47,7 +47,7 @@ impl Render for AppRoot {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_grow()
+                    .flex_grow(1.0)
                     .child(
                         tab_list("tablist", state.curtab.read(cx).clone(), state.tabs.clone())
                             .on_tab_clicked(|evt, _, app| {

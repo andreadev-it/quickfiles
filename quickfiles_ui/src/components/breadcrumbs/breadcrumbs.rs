@@ -55,7 +55,7 @@ impl RenderOnce for Breadcrumbs {
                     .id("breadcrumbs_inner")
                     .flex()
                     .flex_row()
-                    .flex_grow()
+                    .flex_grow(1.0)
                     .flex_basis(px(0.0))
                     .items_center()
                     .gap_1()

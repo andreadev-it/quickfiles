@@ -5,9 +5,10 @@ use quickfiles_ui::components::AppRoot;
 use quickfiles_ui::features::tabs::TabExtension;
 use quickfiles_ui::structs::AppState;
 use std::env::home_dir;
+use gpui_platform::current_platform;
 
 fn main() {
-    Application::new()
+    Application::with_platform(current_platform(false))
         .with_assets(Assets)
         .run(|cx: &mut App| {
             bind_keys(cx);
@@ -26,7 +27,7 @@ fn main() {
                 },
                 |win, cx| {
                     let app_root = cx.new(|cx| AppRoot::new(cx));
-                    win.focus(&app_root.focus_handle(cx));
+                    win.focus(&app_root.focus_handle(cx), cx);
                     app_root
                 },
             )

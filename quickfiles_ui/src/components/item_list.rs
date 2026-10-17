@@ -68,7 +68,7 @@ impl RenderOnce for ItemList {
             },
         )
         .flex_basis(gpui::px(0.0))
-        .flex_grow()
+        .flex_grow(1.0)
     }
 }
 

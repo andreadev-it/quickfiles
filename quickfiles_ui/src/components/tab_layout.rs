@@ -27,7 +27,7 @@ impl Render for TabLayout {
         div()
             .flex()
             .flex_col()
-            .flex_grow()
+            .flex_grow(1.0)
             .when_some(path_opt, |el, path| {
                 el
                     .child(breadcrumbs("crumbs", &path)
@@ -39,7 +39,7 @@ impl Render for TabLayout {
                         div()
                             .flex()
                             .flex_row()
-                            .flex_grow()
+                            .flex_grow(1.0)
                             .child(self.parent_folder_view.clone())
                             .child(self.cur_folder_view.clone())
                     )
