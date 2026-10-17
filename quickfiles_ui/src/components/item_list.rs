@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui::{App, ElementId, Entity, IntoElement, RenderOnce, Window, uniform_list, prelude::*};
+use gpui::{App, ElementId, Entity, IntoElement, RenderOnce, UniformListScrollHandle, Window, uniform_list, prelude::*};
 
 use crate::{components::item::item, structs::QuickItem};
 
@@ -16,13 +16,19 @@ type ItemClickedEvHandler = Arc<dyn Fn(ItemClickedEvent, &mut Window, &mut App) 
 pub struct ItemList {
     id: ElementId,
     items: Entity<Vec<QuickItem>>,
-    current: usize,
+    current: Option<usize>,
+    scroll_handle: Option<UniformListScrollHandle>,
     on_item_clicked: Option<ItemClickedEvHandler>
 }
 
 impl ItemList {
-    pub fn current(mut self, idx: usize) -> Self {
+    pub fn current(mut self, idx: Option<usize>) -> Self {
         self.current = idx;
+        self
+    }
+
+    pub fn track_scroll(mut self, handle: &UniformListScrollHandle) -> Self {
+        self.scroll_handle = Some(handle.clone());
         self
     }
 
@@ -40,6 +46,7 @@ impl RenderOnce for ItemList {
         let items = Arc::new(items);
         let current = self.current;
         let on_click = self.on_item_clicked;
+        let scroll_handle = self.scroll_handle;
 
         uniform_list(
             self.id,
@@ -51,7 +58,7 @@ impl RenderOnce for ItemList {
                     let item_clone = entry.clone();
 
                     item(idx, entry)
-                        .when(idx == current, |i| i.is_current())
+                        .when(Some(idx) == current, |i| i.is_current())
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             move |_, win, app| {
@@ -67,6 +74,7 @@ impl RenderOnce for ItemList {
                 }).collect()
             },
         )
+        .when_some(scroll_handle, |list, handle| list.track_scroll(&handle))
         .flex_basis(gpui::px(0.0))
         .flex_grow(1.0)
     }
@@ -76,7 +84,8 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
     ItemList {
         id: id.into(),
         items,
-        current: 0,
+        current: None,
+        scroll_handle: None,
         on_item_clicked: None,
     }
 }

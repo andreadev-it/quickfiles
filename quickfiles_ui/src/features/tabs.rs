@@ -27,10 +27,7 @@ impl TabExtension for App {
 
     fn change_cur_path(&mut self, path: Option<PathBuf>) {
         self.update_global::<AppState, _>(|state, cx| {
-            state.cur_tab(cx).update(cx, |tab, cx| {
-                tab.path = path;
-                cx.notify();
-            })
+            state.cur_tab(cx).update(cx, |tab, cx| tab.navigate_to(path, cx))
         })
     }
 

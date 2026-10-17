@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use gpui::{App, Entity, Render, Subscription, Window, div, prelude::*, px};
 use crate::components::item_list::item_list;
-use crate::structs::{AppState, QuickItem};
+use crate::structs::{AppState, QuickItem, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
@@ -20,14 +20,14 @@ impl ParentFolder {
         }
     }
 
-    // Follows the current tab: loads its path and observes it for path changes.
-    // Replacing the subscription drops the observer on the previous tab.
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
         let tab = cx.get_cur_tab();
         self.on_path_changed(tab.read(cx).path(), cx);
-        self.tab_sub = Some(cx.observe(&tab, |this: &mut ParentFolder, tab, cx| {
-            let path_opt = tab.read(cx).path();
-            this.on_path_changed(path_opt, cx);
+        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut ParentFolder, tab, evt, cx| {
+            if *evt == TabEvent::PathChanged {
+                let path_opt = tab.read(cx).path();
+                this.on_path_changed(path_opt, cx);
+            }
         }));
     }
 
@@ -47,12 +47,6 @@ impl ParentFolder {
     }
 }
 
-// impl Focusable for CurrentFolder {
-//     fn focus_handle(&self, _: &App) -> FocusHandle {
-//         self.focus_handle.clone()
-//     }
-// }
-
 impl Render for ParentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -70,8 +64,7 @@ impl Render for ParentFolder {
                                     // it means that the current tab path must exist.
                                     let mut path = tab.path.clone().unwrap().parent().unwrap().to_owned();
                                     path.push(evt.item.file_name);
-                                    tab.path = Some(path);
-                                    cx.notify()
+                                    tab.navigate_to(Some(path), cx);
                                 })
                             }
                         })

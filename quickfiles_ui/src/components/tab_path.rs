@@ -18,8 +18,7 @@ impl TabPath {
         }
         
         self.tab_data.clone().unwrap().update(cx, |tab, cx| {
-            tab.change_path(new_path);
-            cx.notify();
+            tab.navigate_to(Some(new_path), cx);
         });
     }
 }

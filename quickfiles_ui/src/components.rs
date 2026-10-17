@@ -6,7 +6,7 @@ mod sidebar;
 mod tab_list;
 mod tab_layout;
 mod tab_path;
-mod current_folder;
+pub(crate) mod current_folder;
 mod parent_folder;
 
 pub use breadcrumbs::Breadcrumbs;

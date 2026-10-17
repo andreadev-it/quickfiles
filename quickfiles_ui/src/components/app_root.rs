@@ -5,12 +5,13 @@ use crate::features::tabs::{TabExtension, add_tab, next_tab, prev_tab, close_tab
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
     pub tablayout_view: Entity<TabLayout>,
-    focus_handle: FocusHandle
 }
 
+// Focusing the app means focusing the current folder,
+// since that's where the keyboard navigation lives.
 impl Focusable for AppRoot {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tablayout_view.read(cx).focus_handle(cx)
     }
 }
 
@@ -19,7 +20,6 @@ impl AppRoot {
         Self {
             sidebar_view: cx.new(|_| Sidebar::new()),
             tablayout_view: cx.new(|cx| TabLayout::new(cx)),
-            focus_handle: cx.focus_handle()
         }
     }
 }
@@ -30,7 +30,6 @@ impl Render for AppRoot {
         
         div()
             .id("app")
-            .track_focus(&self.focus_handle(cx))
             .on_action(cx.listener(add_tab))
             .on_action(cx.listener(next_tab))
             .on_action(cx.listener(prev_tab))

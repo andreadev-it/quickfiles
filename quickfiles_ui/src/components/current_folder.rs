@@ -1,63 +1,170 @@
-use std::sync::Arc;
 use std::path::PathBuf;
-use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, Subscription, Window, div, prelude::*, px};
+use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
 use crate::colors;
-use crate::components::item_list::{ItemClickedEvent, item_list};
-use crate::structs::{AppState, QuickItem};
+use crate::components::item_list::item_list;
+use crate::structs::{AppState, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
+actions!(current_folder, [SelectNext, SelectPrev, GoToParent, Open]);
+
+pub const KEY_CONTEXT: &str = "CurrentFolder";
+
 pub struct CurrentFolder {
     items: Entity<Vec<QuickItem>>,
-    current: Entity<usize>,
+    /// Cached position of the tab's selected item inside `items`.
+    /// It must always be kept in sync with `TabData::selected`.
+    current: Option<usize>,
     error: Option<String>,
+    tab: Option<Entity<TabData>>,
     tab_sub: Option<Subscription>,
+    scroll_handle: UniformListScrollHandle,
     pub focus_handle: FocusHandle
 }
 
 impl CurrentFolder {
     pub fn new(cx: &mut App) -> Self {
-        Self { 
+        Self {
             items: cx.new(|_| vec![]),
-            current: cx.new(|_| 0),
+            current: None,
             error: None,
+            tab: None,
             tab_sub: None,
+            scroll_handle: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle()
         }
     }
 
-    // Follows the current tab: loads its path and observes it for path changes.
-    // Replacing the subscription drops the observer on the previous tab.
+    // Follows the current tab: loads its path and subscribes to its events.
+    // Replacing the subscription drops the one on the previous tab.
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
         let tab = cx.get_cur_tab();
+        self.tab = Some(tab.clone());
         self.on_path_changed(tab.read(cx).path(), cx);
-        self.tab_sub = Some(cx.observe(&tab, |this: &mut CurrentFolder, tab, cx| {
-            let path_opt = tab.read(cx).path();
-            this.on_path_changed(path_opt, cx);
+        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut CurrentFolder, tab, evt, cx| {
+            match evt {
+                TabEvent::PathChanged => {
+                    let path_opt = tab.read(cx).path();
+                    this.on_path_changed(path_opt, cx);
+                },
+                TabEvent::SelectionChanged => this.on_selection_changed(cx)
+            }
         }));
     }
 
     pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
-        match path_opt {
+        let items = match path_opt {
             None => {
                 self.error = None;
-                self.items = cx.new(|_| vec![]);
+                vec![]
             },
-            Some(path) => {
-                let items = match load_dir(&path) {
-                    Ok(items) => {
-                        self.error = None;
-                        items
-                    },
-                    Err(e) => {
-                        self.error = Some(e.to_string());
-                        vec![]
-                    }
-                };
-                self.items = cx.new(|_| items);
+            Some(path) => match load_dir(&path) {
+                Ok(items) => {
+                    self.error = None;
+                    items
+                },
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    vec![]
+                }
             }
         };
+        self.items = cx.new(|_| items);
+        self.sync_selection(cx);
         cx.notify();
+    }
+
+    fn on_selection_changed(&mut self, cx: &mut Context<Self>) {
+        let selected = self.tab.as_ref().and_then(|tab| tab.read(cx).selected());
+        let items = self.items.read(cx);
+        // Selections made here are already cached: only resync on external ones
+        let in_sync = self.current
+            .and_then(|idx| items.get(idx))
+            .map(|item| &item.file_name) == selected.as_ref();
+        if !in_sync {
+            self.sync_selection(cx);
+            cx.notify();
+        }
+    }
+
+    /// Looks up the tab's selected item in the loaded items. If it is missing,
+    /// falls back to the first item and writes it back to the tab.
+    fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab.clone() else {
+            self.current = None;
+            return;
+        };
+        let selected = tab.read(cx).selected();
+        let items = self.items.read(cx);
+        let found = selected
+            .as_ref()
+            .and_then(|name| items.iter().position(|item| &item.file_name == name));
+        let idx = found.or(if items.is_empty() { None } else { Some(0) });
+        let fallback_name = match found {
+            Some(_) => None,
+            None => Some(idx.map(|i| items[i].file_name.clone()))
+        };
+
+        self.current = idx;
+        if let Some(i) = idx {
+            self.scroll_handle.scroll_to_item(i, ScrollStrategy::Nearest);
+        }
+        if let Some(name) = fallback_name {
+            tab.update(cx, |tab, cx| tab.select(name, cx));
+        }
+    }
+
+    fn select_index(&mut self, idx: usize, cx: &mut Context<Self>) {
+        let Some(name) = self.items.read(cx).get(idx).map(|item| item.file_name.clone()) else {
+            return;
+        };
+        self.current = Some(idx);
+        self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.select(Some(name), cx));
+        }
+        cx.notify();
+    }
+
+    fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        let len = self.items.read(cx).len();
+        if let Some(idx) = self.current && idx + 1 < len {
+            self.select_index(idx + 1, cx);
+        }
+    }
+
+    fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(idx) = self.current && idx > 0 {
+            self.select_index(idx - 1, cx);
+        }
+    }
+
+    fn go_parent(&mut self, _: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab.clone() else { return };
+        tab.update(cx, |tab, cx| {
+            // navigate_to selects the folder we are leaving
+            let parent = tab.path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf());
+            if parent.is_some() {
+                tab.navigate_to(parent, cx);
+            }
+        });
+    }
+
+    /// Navigates into the selected folder, or opens the selected file
+    /// with the system's default application.
+    fn open(&mut self, _: &Open, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab.clone() else { return };
+        let Some(item) = self.current.and_then(|idx| self.items.read(cx).get(idx).cloned()) else {
+            return;
+        };
+        let Some(mut path) = tab.read(cx).path() else { return };
+        path.push(&item.file_name);
+
+        if item.is_dir() {
+            tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
+        } else if let Err(e) = open::that_detached(&path) {
+            eprintln!("Could not open {}: {}", path.display(), e);
+        }
     }
 }
 
@@ -69,14 +176,20 @@ impl Focusable for CurrentFolder {
 
 impl Render for CurrentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.current.read(cx).clone();
+        let view = cx.entity();
         div()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::select_next))
+            .on_action(cx.listener(Self::select_prev))
+            .on_action(cx.listener(Self::go_parent))
+            .on_action(cx.listener(Self::open))
             .flex()
             .flex_col()
             .flex_grow(1.0)
             .flex_basis(px(0.0))
             .when(
-                self.error.is_none() && self.items.read(cx).len() == 0, 
+                self.error.is_none() && self.items.read(cx).len() == 0,
                 |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("This folder is empty")
                 )
@@ -90,9 +203,10 @@ impl Render for CurrentFolder {
             })
             .child(
                 item_list("cur_files", self.items.clone())
-                    .current(current)
+                    .current(self.current)
+                    .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
-                        |evt, _, cx| {
+                        move |evt, _, cx| {
                             if evt.item.is_dir() {
                                 let tab = cx.get_cur_tab();
                                 tab.update(cx, |tab, cx| {
@@ -100,9 +214,10 @@ impl Render for CurrentFolder {
                                     // it means that the current tab path must exist.
                                     let mut path = tab.path.clone().unwrap();
                                     path.push(evt.item.file_name);
-                                    tab.path = Some(path);
-                                    cx.notify()
+                                    tab.navigate_to(Some(path), cx);
                                 })
+                            } else {
+                                view.update(cx, |this, cx| this.select_index(evt.index, cx));
                             }
                         })
             )

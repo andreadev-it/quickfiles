@@ -1,4 +1,4 @@
-use gpui::{App, Entity, ParentElement, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*, px};
 
 use crate::components::current_folder::{CurrentFolder, current_folder_view};
 use crate::components::parent_folder::{ParentFolder, parent_folder_view};
@@ -16,6 +16,12 @@ impl TabLayout {
             cur_folder_view: current_folder_view(cx),
             parent_folder_view: parent_folder_view(cx)
         }
+    }
+}
+
+impl Focusable for TabLayout {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.cur_folder_view.read(cx).focus_handle(cx)
     }
 }
 
