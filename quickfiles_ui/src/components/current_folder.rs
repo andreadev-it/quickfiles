@@ -1,17 +1,17 @@
-use std::io::{ErrorKind, Result as IoResult};
 use std::sync::Arc;
-use std::{fs, path::PathBuf};
-use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, Window, div, prelude::*, px};
-use itertools::Itertools;
+use std::path::PathBuf;
+use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, Subscription, Window, div, prelude::*, px};
 use crate::colors;
 use crate::components::item_list::{ItemClickedEvent, item_list};
 use crate::structs::{AppState, QuickItem};
+use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
 pub struct CurrentFolder {
     items: Entity<Vec<QuickItem>>,
     current: Entity<usize>,
     error: Option<String>,
+    tab_sub: Option<Subscription>,
     pub focus_handle: FocusHandle
 }
 
@@ -21,36 +21,43 @@ impl CurrentFolder {
             items: cx.new(|_| vec![]),
             current: cx.new(|_| 0),
             error: None,
+            tab_sub: None,
             focus_handle: cx.focus_handle()
         }
     }
 
-    pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut App) {
+    // Follows the current tab: loads its path and observes it for path changes.
+    // Replacing the subscription drops the observer on the previous tab.
+    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
+        let tab = cx.get_cur_tab();
+        self.on_path_changed(tab.read(cx).path(), cx);
+        self.tab_sub = Some(cx.observe(&tab, |this: &mut CurrentFolder, tab, cx| {
+            let path_opt = tab.read(cx).path();
+            this.on_path_changed(path_opt, cx);
+        }));
+    }
+
+    pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
         match path_opt {
-            None => self.items = cx.new(|_| vec![]),
+            None => {
+                self.error = None;
+                self.items = cx.new(|_| vec![]);
+            },
             Some(path) => {
-                let dir = fs::read_dir(path);
-                    
-                let items = match dir {
-                    IoResult::Ok(items) => {
+                let items = match load_dir(&path) {
+                    Ok(items) => {
                         self.error = None;
                         items
-                            .map(|item| item.unwrap().into())
-                            .sorted_by(|a: &QuickItem, b: &QuickItem|  a.cmp(&b))
-                            .collect::<Vec<QuickItem>>()
                     },
-                    IoResult::Err(e) => {
-                        match e.kind() {
-                            ErrorKind::PermissionDenied => self.error = Some("Permission denied".to_string()),
-                            ErrorKind::NotFound => self.error = Some("Not found".to_string()),
-                            _ => self.error = Some("Unknown error".to_string())
-                        };
+                    Err(e) => {
+                        self.error = Some(e.to_string());
                         vec![]
                     }
                 };
                 self.items = cx.new(|_| items);
             }
         };
+        cx.notify();
     }
 }
 
@@ -105,25 +112,14 @@ impl Render for CurrentFolder {
 pub fn current_folder_view(cx: &mut App) -> Entity<CurrentFolder> {
     cx.new(|cx| {
         let mut view = CurrentFolder::new(cx);
-        // load and check changes to path of specific tab
-        // TODO: Non funziona. Forse devo creare un metodo "set_cur_tab" nel
-        // componente che, oltre a lanciare "on_path_changed" aggiunga anche
-        // l'observer e salvi la subscription come proprietà, che viene poi
-        // eventulmente cancellata al cambio della tab.
-        let curtab = cx.get_cur_tab();
-        view.on_path_changed(curtab.read(cx).path.clone(), cx);
-        cx.observe(&curtab, |this: &mut CurrentFolder, tab, cx| {
-            let path_opt = tab.read(cx).path();
-            this.on_path_changed(path_opt, cx);
-        }).detach();
+        view.watch_cur_tab(cx);
 
         // check for changes in tab
         let cur_tab_id = cx.global::<AppState>().curtab.clone();
-        cx.observe(&cur_tab_id, |this: &mut CurrentFolder, id, cx| {
-            let path_opt = cx.get_cur_tab().read(cx).path();
-            this.on_path_changed(path_opt, cx);
+        cx.observe(&cur_tab_id, |this: &mut CurrentFolder, _, cx| {
+            this.watch_cur_tab(cx);
         }).detach();
-        
+
         view
     })
 }

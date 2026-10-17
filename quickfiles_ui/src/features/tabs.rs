@@ -41,7 +41,10 @@ impl TabExtension for App {
 
     fn set_cur_tab(&mut self, tab_id: &Uuid) {
         self.update_global::<AppState, _>(|state, cx| {
-            state.curtab.update(cx, |id, _| id.clone_from(tab_id))
+            state.curtab.update(cx, |id, cx| {
+                id.clone_from(tab_id);
+                cx.notify();
+            })
         });
     }
 }
@@ -66,8 +69,9 @@ pub fn next_tab(_: &mut AppRoot, _: &NextTab, _win: &mut Window, cx: &mut Contex
         let next_idx = (cur_idx.0 + 1) % state.tabs.len();
         let next_id = state.tabs[next_idx].read(cx).id.clone();
         
-        state.curtab.update(cx, |index, _| {
-            *index = next_id
+        state.curtab.update(cx, |index, cx| {
+            *index = next_id;
+            cx.notify();
         });
     });
     
@@ -89,8 +93,9 @@ pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Contex
         };
         let prev_id = state.tabs[prev_idx].read(cx).id.clone();
         
-        state.curtab.update(cx, |index, _| {
-            *index = prev_id
+        state.curtab.update(cx, |index, cx| {
+            *index = prev_id;
+            cx.notify();
         });
     });
     

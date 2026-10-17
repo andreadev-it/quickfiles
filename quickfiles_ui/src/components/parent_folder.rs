@@ -1,42 +1,49 @@
-use std::{fs, path::PathBuf};
-use gpui::{App, Entity, Render, Window, div, prelude::*, px};
-use itertools::Itertools;
+use std::path::PathBuf;
+use gpui::{App, Entity, Render, Subscription, Window, div, prelude::*, px};
 use crate::components::item_list::item_list;
-use crate::structs::QuickItem;
+use crate::structs::{AppState, QuickItem};
+use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
 pub struct ParentFolder {
     items: Entity<Vec<QuickItem>>,
+    tab_sub: Option<Subscription>,
     // pub focus_handle: FocusHandle
 }
 
 impl ParentFolder {
     pub fn new(cx: &mut App) -> Self {
         Self { 
-            items: cx.new(|_| vec![])
+            items: cx.new(|_| vec![]),
+            tab_sub: None,
             // focus_handle: cx.focus_handle()
         }
     }
 
-    pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut App) {
+    // Follows the current tab: loads its path and observes it for path changes.
+    // Replacing the subscription drops the observer on the previous tab.
+    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
+        let tab = cx.get_cur_tab();
+        self.on_path_changed(tab.read(cx).path(), cx);
+        self.tab_sub = Some(cx.observe(&tab, |this: &mut ParentFolder, tab, cx| {
+            let path_opt = tab.read(cx).path();
+            this.on_path_changed(path_opt, cx);
+        }));
+    }
+
+    pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
         match path_opt {
             None => self.items = cx.new(|_| vec![]),
             Some(path) => {
-                let parent = path.parent();
-                if parent.is_none() {
-                    self.items = cx.new(|_| vec![]);
-                    return;
-                }
-                let path = parent.unwrap();
-                self.items = cx.new(
-                    |_| fs::read_dir(path)
-                        .unwrap()
-                        .map(|item| item.unwrap().into())
-                        .sorted_by(|a: &QuickItem, b: &QuickItem|  a.cmp(&b))
-                        .collect::<Vec<QuickItem>>()
-                )
-            }   
+                // Errors are not shown here: the parent is just a preview
+                // and the current folder already reports them.
+                let items = path.parent()
+                    .and_then(|parent| load_dir(parent).ok())
+                    .unwrap_or_default();
+                self.items = cx.new(|_| items);
+            }
         };
+        cx.notify();
     }
 }
 
@@ -75,12 +82,14 @@ impl Render for ParentFolder {
 pub fn parent_folder_view(cx: &mut App) -> Entity<ParentFolder> {
     cx.new(|cx| {
         let mut view = ParentFolder::new(cx);
-        let curtab = cx.get_cur_tab();
-        view.on_path_changed(curtab.read(cx).path.clone(), cx);
-        cx.observe(&curtab, |this: &mut ParentFolder, tab, cx| {
-            let path_opt = tab.read(cx).path();
-            this.on_path_changed(path_opt, cx);
+        view.watch_cur_tab(cx);
+
+        // check for changes in tab
+        let cur_tab_id = cx.global::<AppState>().curtab.clone();
+        cx.observe(&cur_tab_id, |this: &mut ParentFolder, _, cx| {
+            this.watch_cur_tab(cx);
         }).detach();
+
         view
     })
 }
