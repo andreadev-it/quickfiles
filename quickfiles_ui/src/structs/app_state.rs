@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use gpui::{App, AppContext, Context, Entity, Global};
+use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
 use crate::structs::TabData;
 
@@ -13,7 +13,7 @@ impl Global for AppState {}
 impl AppState {
     pub fn new(cx: &mut App) -> Self {
         let tab = cx.new(|_| TabData::new(None));
-        let id = tab.read(cx).id.clone();
+        let id = tab.read(cx).id;
         
         Self {
             tabs: vec![tab],
@@ -32,7 +32,7 @@ impl AppState {
     
     pub fn add_tab(&mut self, path: Option<PathBuf>, cx: &mut App) -> Uuid {
         let tab = TabData::new(path);
-        let id = tab.id.clone();
+        let id = tab.id;
         let new_tab = cx.new(|_| tab);
         
         self.tabs.push(new_tab);
@@ -45,7 +45,7 @@ impl AppState {
             .tabs
             .iter()
             .filter(|t| t.read(cx).id.eq(tab_id))
-            .map(|t| t.clone())
+            .cloned()
             .collect();
     }
 }

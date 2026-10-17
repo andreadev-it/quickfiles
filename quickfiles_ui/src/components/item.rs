@@ -1,4 +1,4 @@
-use gpui::{Div, ElementId, FocusHandle, Focusable, Font, FontWeight, ParentElement, Render, Stateful, Styled, div, prelude::* };
+use gpui::{Div, ElementId, FontWeight, ParentElement, Stateful, Styled, div, prelude::* };
 use crate::{colors::{self, BACKGROUND_ACTIVE}, structs::{ItemType, QuickItem}};
 
 #[derive(IntoElement)]

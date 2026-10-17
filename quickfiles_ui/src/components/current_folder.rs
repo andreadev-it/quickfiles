@@ -189,7 +189,7 @@ impl Render for CurrentFolder {
             .flex_grow(1.0)
             .flex_basis(px(0.0))
             .when(
-                self.error.is_none() && self.items.read(cx).len() == 0,
+                self.error.is_none() && self.items.read(cx).is_empty(),
                 |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("This folder is empty")
                 )

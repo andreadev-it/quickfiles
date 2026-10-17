@@ -38,12 +38,12 @@ impl TabList {
 }
 
 impl RenderOnce for TabList {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tabs = self.tabs
             .iter()
             .map(|te| {
                 let tab = te.read(cx);
-                return (tab.get_name(), tab.id)
+                (tab.get_name(), tab.id)
             })
             .collect::<Vec<(String, Uuid)>>();
         
@@ -80,7 +80,7 @@ impl RenderOnce for TabList {
                                     move |_, win, app| {
                                         if let Some(handler) = &action {
                                             let evt = TabClickedEvent {
-                                                id: tab_id.clone()
+                                                id: tab_id
                                             };
                                             handler(evt, win, app);
                                         }

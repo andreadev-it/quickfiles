@@ -1,4 +1,4 @@
-use gpui::{Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, div, prelude::*, px};
+use gpui::{Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, div, prelude::*, px};
 
 use crate::colors;
 
@@ -31,7 +31,7 @@ impl Crumb {
 }
 
 impl RenderOnce for Crumb {
-    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement {
+    fn render(self, _: &mut gpui::Window, _cx: &mut gpui::App) -> impl gpui::IntoElement {
         self.div
             .p_1()
             .rounded_md()

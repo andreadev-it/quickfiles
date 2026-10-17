@@ -1,5 +1,5 @@
-use std::path::{Component, Path, PathBuf};
-use gpui::{prelude::*, App, Entity, InteractiveElement, MouseButton, ParentElement, Render, Styled, div, px};
+use std::path::PathBuf;
+use gpui::{prelude::*, App, Entity, InteractiveElement, MouseButton, ParentElement, Render, Styled, div};
 
 use crate::{colors, structs::TabData};
 
@@ -24,7 +24,7 @@ impl TabPath {
 }
 
 impl Render for TabPath {
-    fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         if self.tab_data.is_none() {
             return div().child("No tab open");
         }
@@ -53,7 +53,7 @@ impl Render for TabPath {
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(
-                                        move |el, event, win, cx| Self::on_crumb_clicked(el, cur_path.clone(), cx)
+                                        move |el, _event, _win, cx| Self::on_crumb_clicked(el, cur_path.clone(), cx)
                                     )
                                 )
                                 .child(val.as_os_str().to_string_lossy().to_string())

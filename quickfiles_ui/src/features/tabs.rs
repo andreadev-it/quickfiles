@@ -16,13 +16,12 @@ pub trait TabExtension {
 
 impl TabExtension for App {
     fn add_tab(&mut self, path: Option<PathBuf>) -> Entity<TabData> {
-        let tab = self.update_global::<AppState, _>(|state, cx| {
+        self.update_global::<AppState, _>(|state, cx| {
             let cloned_path = path.clone();
             let tab = cx.new(|_| TabData::new(cloned_path));
             state.add_tab(path, cx);
             tab.clone()
-        });
-        tab
+        })
     }
 
     fn change_cur_path(&mut self, path: Option<PathBuf>) {
@@ -64,7 +63,7 @@ pub fn next_tab(_: &mut AppRoot, _: &NextTab, _win: &mut Window, cx: &mut Contex
             .find_position(|t| t.id.eq(cur_id))
             .unwrap();
         let next_idx = (cur_idx.0 + 1) % state.tabs.len();
-        let next_id = state.tabs[next_idx].read(cx).id.clone();
+        let next_id = state.tabs[next_idx].read(cx).id;
         
         state.curtab.update(cx, |index, cx| {
             *index = next_id;
@@ -88,7 +87,7 @@ pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Contex
         } else {
             cur_idx.0 - 1
         };
-        let prev_id = state.tabs[prev_idx].read(cx).id.clone();
+        let prev_id = state.tabs[prev_idx].read(cx).id;
         
         state.curtab.update(cx, |index, cx| {
             *index = prev_id;
@@ -99,7 +98,7 @@ pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Contex
     cx.notify();
 }
 
-pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
+pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, _cx: &mut Context<AppRoot>) {
     // cx.update_global::<AppState, _>(|state, cx| {
     //     let index = *state.curtab.read(cx);
     //     let tabs_len = state.tabs.len();

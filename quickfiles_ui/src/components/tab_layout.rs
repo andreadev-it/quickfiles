@@ -1,4 +1,4 @@
-use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
 
 use crate::components::current_folder::{CurrentFolder, current_folder_view};
 use crate::components::parent_folder::{ParentFolder, parent_folder_view};

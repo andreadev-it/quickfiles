@@ -26,7 +26,7 @@ fn main() {
                     ..Default::default()
                 },
                 |win, cx| {
-                    let app_root = cx.new(|cx| AppRoot::new(cx));
+                    let app_root = cx.new(AppRoot::new);
                     win.focus(&app_root.focus_handle(cx), cx);
                     app_root
                 },

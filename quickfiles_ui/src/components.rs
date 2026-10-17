@@ -1,4 +1,5 @@
 mod breadcrumbs;
+mod crumb;
 mod app_root;
 mod item_list;
 mod item;
@@ -10,6 +11,7 @@ pub(crate) mod current_folder;
 mod parent_folder;
 
 pub use breadcrumbs::Breadcrumbs;
+pub use crumb::Crumb;
 pub use app_root::AppRoot;
 // pub use files_pane::FilesPane;
 pub use item::Item;
