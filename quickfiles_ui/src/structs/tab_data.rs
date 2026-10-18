@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use gpui::{Context, EventEmitter};
 use uuid::Uuid;
+use crate::structs::history::{PathCacheEntry, History};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabEvent {
@@ -13,16 +14,22 @@ pub struct TabData {
     pub path: Option<PathBuf>,
     /// File name of the selected item inside `path`
     pub selected: Option<String>,
+    history: History,
 }
 
 impl EventEmitter<TabEvent> for TabData {}
 
 impl TabData {
     pub fn new(path: Option<PathBuf>) -> Self {
+        let mut history = History::default();
+        if let Some(p) = &path {
+            history.push(p.clone());
+        }
         Self {
             id: Uuid::new_v4(), 
             path,
-            selected: None
+            selected: None,
+            history
         }
     }
     
@@ -34,11 +41,8 @@ impl TabData {
         self.selected.clone()
     }
 
-    /// Changes the path of the tab and emits a single `PathChanged`.
-    /// When moving to an ancestor of the current path, the folder we are
-    /// coming from gets selected (e.g. going up selects the folder we left).
     pub fn navigate_to(&mut self, new_path: Option<PathBuf>, cx: &mut Context<Self>) {
-        self.selected = match (&self.path, &new_path) {
+        let coming_from = match (&self.path, &new_path) {
             (Some(old), Some(new)) => old
                 .strip_prefix(new)
                 .ok()
@@ -46,6 +50,42 @@ impl TabData {
                 .map(|comp| comp.as_os_str().to_string_lossy().to_string()),
             _ => None
         };
+        if let Some(p) = &new_path {
+            self.history.push(p.clone());
+        }
+        self.set_path(new_path, coming_from, cx);
+    }
+
+    /// Goes back in the jump list, restoring the last known selection.
+    pub fn jump_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.history.back() {
+            self.set_path(Some(path), None, cx);
+        }
+    }
+
+    /// Goes forward in the jump list, restoring the last known selection.
+    pub fn jump_forward(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.history.forward() {
+            self.set_path(Some(path), None, cx);
+        }
+    }
+
+    pub fn update_path_cache(&mut self, path: PathBuf, entry: PathCacheEntry) {
+        self.history.update_path_cache(path, entry);
+    }
+
+    pub fn path_cache_entry(&self, path: &std::path::Path) -> Option<&PathCacheEntry> {
+        self.history.path_cache_entry(path)
+    }
+
+    /// Sets the path and emits a single `PathChanged`. The selection is the given
+    /// one or, when missing, the one remembered for the new path.
+    fn set_path(&mut self, new_path: Option<PathBuf>, selected: Option<String>, cx: &mut Context<Self>) {
+        self.selected = selected.or_else(|| {
+            new_path.as_ref()
+                .and_then(|p| self.history.path_cache_entry(p))
+                .and_then(|entry| entry.selected.clone())
+        });
         self.path = new_path;
         cx.emit(TabEvent::PathChanged);
         cx.notify();

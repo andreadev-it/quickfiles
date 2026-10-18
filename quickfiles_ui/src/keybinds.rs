@@ -1,5 +1,5 @@
 use gpui::{App, KeyBinding};
-use crate::components::current_folder::{self, GoToParent, Open, SelectNext, SelectPrev};
+use crate::components::current_folder::{self, GoToParent, JumpBack, JumpForward, Open, SelectNext, SelectPrev};
 use crate::features::tabs::{NextTab, AddTab, CloseTab, PrevTab};
 
 pub fn bind_keys(cx: &mut App) {
@@ -16,5 +16,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrev, Some(current_folder::KEY_CONTEXT)),
         KeyBinding::new("h", GoToParent, Some(current_folder::KEY_CONTEXT)),
         KeyBinding::new("l", Open, Some(current_folder::KEY_CONTEXT)),
+        KeyBinding::new("ctrl-o", JumpBack, Some(current_folder::KEY_CONTEXT)),
+        KeyBinding::new("ctrl-i", JumpForward, Some(current_folder::KEY_CONTEXT)),
     ]);
 }

@@ -1,16 +1,18 @@
 use std::path::PathBuf;
 use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
 use crate::colors;
-use crate::components::item_list::item_list;
-use crate::structs::{AppState, QuickItem, TabData, TabEvent};
+use crate::components::item_list::{item_list, set_scroll_offset};
+use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [SelectNext, SelectPrev, GoToParent, Open]);
+actions!(current_folder, [SelectNext, SelectPrev, GoToParent, Open, JumpBack, JumpForward]);
 
 pub const KEY_CONTEXT: &str = "CurrentFolder";
 
 pub struct CurrentFolder {
+    /// Path whose content is currently loaded in `items`
+    path: Option<PathBuf>,
     items: Entity<Vec<QuickItem>>,
     /// Cached position of the tab's selected item inside `items`.
     /// It must always be kept in sync with `TabData::selected`.
@@ -25,6 +27,7 @@ pub struct CurrentFolder {
 impl CurrentFolder {
     pub fn new(cx: &mut App) -> Self {
         Self {
+            path: None,
             items: cx.new(|_| vec![]),
             current: None,
             error: None,
@@ -38,12 +41,15 @@ impl CurrentFolder {
     // Follows the current tab: loads its path and subscribes to its events.
     // Replacing the subscription drops the one on the previous tab.
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
+        // remember where we were in the tab we are leaving
+        self.update_path_cache(cx);
         let tab = cx.get_cur_tab();
         self.tab = Some(tab.clone());
         self.on_path_changed(tab.read(cx).path(), cx);
         self.tab_sub = Some(cx.subscribe(&tab, |this: &mut CurrentFolder, tab, evt, cx| {
             match evt {
                 TabEvent::PathChanged => {
+                    this.update_path_cache(cx);
                     let path_opt = tab.read(cx).path();
                     this.on_path_changed(path_opt, cx);
                 },
@@ -53,7 +59,7 @@ impl CurrentFolder {
     }
 
     pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
-        let items = match path_opt {
+        let items = match path_opt.clone() {
             None => {
                 self.error = None;
                 vec![]
@@ -70,8 +76,32 @@ impl CurrentFolder {
             }
         };
         self.items = cx.new(|_| items);
+
+        // Restore the scroll of the folder; sync_selection then scrolls
+        // only if the selected item is not visible.
+        let offset = path_opt.as_ref()
+            .zip(self.tab.as_ref())
+            .and_then(|(p, tab)| tab.read(cx).path_cache_entry(p).map(|entry| entry.scroll_offset))
+            .unwrap_or_default();
+        set_scroll_offset(&self.scroll_handle, offset);
+        self.path = path_opt;
+
         self.sync_selection(cx);
         cx.notify();
+    }
+
+    /// Saves selection and scroll of the loaded folder in the tab's path cache.
+    fn update_path_cache(&self, cx: &mut Context<Self>) {
+        let (Some(tab), Some(path)) = (self.tab.clone(), self.path.clone()) else {
+            return;
+        };
+        let entry = PathCacheEntry {
+            selected: self.current
+                .and_then(|idx| self.items.read(cx).get(idx))
+                .map(|item| item.file_name.clone()),
+            scroll_offset: self.scroll_handle.0.borrow().base_handle.offset().y,
+        };
+        tab.update(cx, |tab, _| tab.update_path_cache(path, entry));
     }
 
     fn on_selection_changed(&mut self, cx: &mut Context<Self>) {
@@ -150,6 +180,18 @@ impl CurrentFolder {
         });
     }
 
+    fn jump_back(&mut self, _: &JumpBack, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.jump_back(cx));
+        }
+    }
+
+    fn jump_forward(&mut self, _: &JumpForward, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.jump_forward(cx));
+        }
+    }
+
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
     fn open(&mut self, _: &Open, _: &mut Window, cx: &mut Context<Self>) {
@@ -184,6 +226,8 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::go_parent))
             .on_action(cx.listener(Self::open))
+            .on_action(cx.listener(Self::jump_back))
+            .on_action(cx.listener(Self::jump_forward))
             .flex()
             .flex_col()
             .flex_grow(1.0)

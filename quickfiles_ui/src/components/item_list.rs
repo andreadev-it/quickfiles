@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui::{App, ElementId, Entity, IntoElement, RenderOnce, UniformListScrollHandle, Window, uniform_list, prelude::*};
+use gpui::{App, ElementId, Entity, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use crate::{components::item::item, structs::QuickItem};
 
@@ -78,6 +78,11 @@ impl RenderOnce for ItemList {
         .flex_basis(gpui::px(0.0))
         .flex_grow(1.0)
     }
+}
+
+/// Sets the vertical scroll offset of a list tracked by `handle`.
+pub fn set_scroll_offset(handle: &UniformListScrollHandle, y: Pixels) {
+    handle.0.borrow().base_handle.set_offset(point(px(0.0), y));
 }
 
 pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> ItemList {
