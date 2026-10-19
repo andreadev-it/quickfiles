@@ -25,6 +25,8 @@
         "l": "current_folder::Open",
         "ctrl-o": "current_folder::JumpBack",
         "ctrl-i": "current_folder::JumpForward",
+        "g g": "current_folder::GoToTop",
+        "G": "current_folder::GoToBottom",
         "m": "operator::SetMarker",
         "'": "operator::GoToMarker"
     }

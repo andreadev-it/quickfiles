@@ -8,7 +8,7 @@ use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [Open]);
+actions!(current_folder, [Open, GoToTop, GoToBottom]);
 
 /// Declares actions taking a `count`, how many times to move (1 when omitted).
 macro_rules! counted_actions {
@@ -201,6 +201,15 @@ impl CurrentFolder {
             self.select_index(idx.saturating_sub(action.count), cx);
         }
     }
+    
+    fn go_top(&mut self, action: &GoToTop, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_index(0, cx);
+    }
+
+    fn go_bottom(&mut self, action: &GoToBottom, _: &mut Window, cx: &mut Context<Self>) {
+        let last = self.items.read(cx).len();
+        self.select_index(last-1, cx);
+    }
 
     fn go_parent(&mut self, action: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tab.clone() else { return };
@@ -260,6 +269,8 @@ impl Render for CurrentFolder {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
+            .on_action(cx.listener(Self::go_top))
+            .on_action(cx.listener(Self::go_bottom))
             .on_action(cx.listener(Self::go_parent))
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::jump_back))
