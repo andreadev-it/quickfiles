@@ -10,6 +10,7 @@ mod tab_layout;
 mod tab_path;
 pub(crate) mod current_folder;
 mod parent_folder;
+mod markers_panel;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -21,3 +22,4 @@ pub use statusbar::StatusBar;
 pub use tab_list::{TabList, tab_list};
 pub use tab_layout::TabLayout;
 pub use tab_path::TabPath;
+pub use markers_panel::MarkersPanel;

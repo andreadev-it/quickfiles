@@ -46,6 +46,10 @@ impl RenderOnce for TabList {
                 (tab.get_name(), tab.id)
             })
             .collect::<Vec<(String, Uuid)>>();
+
+        if tabs.len() == 1 {
+            return self.div;
+        }
         
         self.div
             .flex()
@@ -53,45 +57,43 @@ impl RenderOnce for TabList {
             .gap(px(0.5))
             .items_center()
             .border_color(colors::BORDER_COLOR)
-            .border_y_1()
-            .when(tabs.len() > 1, |d| {
-                d.children(
-                    tabs.into_iter().map(|(tab_name, tab_id)| {
-                        let is_curtab = tab_id.eq(&self.cur_tab_id);
-                        let action = self.on_tab_clicked.clone();
-    
-                        div()
-                            .border_color(colors::BORDER_COLOR)
-                            .border_r_1()
-                            .bg(colors::BACKGROUND)
-                            .px_2()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .when(
-                                is_curtab,
-                                |d| d.bg(colors::BACKGROUND_ALT)
-                            )
-                            .when(
-                                !is_curtab,
-                                |d| d.cursor_pointer()
-                                    .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
-                                    .on_mouse_down(
-                                        MouseButton::Left, 
-                                        move |_, win, app| {
-                                            if let Some(handler) = &action {
-                                                let evt = TabClickedEvent {
-                                                    id: tab_id
-                                                };
-                                                handler(evt, win, app);
-                                            }
+            .border_b_1()
+            .children(
+                tabs.into_iter().map(|(tab_name, tab_id)| {
+                    let is_curtab = tab_id.eq(&self.cur_tab_id);
+                    let action = self.on_tab_clicked.clone();
+
+                    div()
+                        .border_color(colors::BORDER_COLOR)
+                        .border_r_1()
+                        .bg(colors::BACKGROUND)
+                        .px_2()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .when(
+                            is_curtab,
+                            |d| d.bg(colors::BACKGROUND_ALT)
+                        )
+                        .when(
+                            !is_curtab,
+                            |d| d.cursor_pointer()
+                                .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
+                                .on_mouse_down(
+                                    MouseButton::Left, 
+                                    move |_, win, app| {
+                                        if let Some(handler) = &action {
+                                            let evt = TabClickedEvent {
+                                                id: tab_id
+                                            };
+                                            handler(evt, win, app);
                                         }
-                                    )
-                            )
-                            .child(tab_name)
-                    })
-                )
-            })
+                                    }
+                                )
+                        )
+                        .child(tab_name)
+                })
+            )
     }
 }
 

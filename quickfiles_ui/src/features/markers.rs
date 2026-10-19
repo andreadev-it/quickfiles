@@ -18,10 +18,23 @@ pub struct GoToMarker {
     pub letter: char,
 }
 
+/// Deletes the marker saved under `letter`.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = markers)]
+pub struct DeleteMarker {
+    pub letter: char,
+}
+
 /// Markers are app-wide, so their actions are handled globally.
 pub fn init(cx: &mut App) {
     cx.on_action(set_marker);
     cx.on_action(go_to_marker);
+    cx.on_action(delete_marker);
+}
+
+fn delete_marker(action: &DeleteMarker, cx: &mut App) {
+    let markers = cx.global::<AppState>().markers.clone();
+    markers.update(cx, |markers, cx| markers.delete(action.letter, cx));
 }
 
 fn set_marker(action: &SetMarker, cx: &mut App) {
@@ -29,11 +42,18 @@ fn set_marker(action: &SetMarker, cx: &mut App) {
     let tab = tab.read(cx);
     let Some(path) = tab.path() else { return };
     let marker = Marker { path, selected: tab.selected() };
-    cx.global_mut::<AppState>().markers.insert(action.letter, marker);
+    let markers = cx.global::<AppState>().markers.clone();
+    markers.update(cx, |markers, cx| markers.set(action.letter, marker, cx));
 }
 
 fn go_to_marker(action: &GoToMarker, cx: &mut App) {
-    let Some(marker) = cx.global::<AppState>().markers.get(&action.letter).cloned() else {
+    navigate_to_marker(action.letter, cx);
+}
+
+/// Navigates the current tab to the marker saved under `letter`, if any.
+pub fn navigate_to_marker(letter: char, cx: &mut App) {
+    let markers = cx.global::<AppState>().markers.read(cx);
+    let Some(marker) = markers.get(letter).cloned() else {
         return;
     };
     cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(marker.path, marker.selected, cx));

@@ -10,6 +10,7 @@
 {
     "Global": {
         "ctrl-t": "quickfiles::AddTab",
+        "ctrl-b": "quickfiles::ToggleSidebar",
         "t n": "quickfiles::AddTab",
         "t c": "quickfiles::CloseTab",
         "ctrl-tab": "quickfiles::NextTab",
@@ -31,6 +32,7 @@
         "ctrl-d": "current_folder::ScrollHalfPageDown",
         "ctrl-u": "current_folder::ScrollHalfPageUp",
         "m": "operator::SetMarker",
-        "'": "operator::GoToMarker"
+        "'": "operator::GoToMarker",
+        "\"": "operator::DeleteMarker"
     }
 }

@@ -13,6 +13,7 @@ const OPERATOR_PREFIX: &str = "operator::";
 pub enum Operator {
     SetMarker,
     GoToMarker,
+    DeleteMarker,
 }
 
 impl Operator {
@@ -20,6 +21,7 @@ impl Operator {
         match name {
             "SetMarker" => Some(Self::SetMarker),
             "GoToMarker" => Some(Self::GoToMarker),
+            "DeleteMarker" => Some(Self::DeleteMarker),
             _ => None,
         }
     }
@@ -29,6 +31,7 @@ impl Operator {
         match self {
             Self::SetMarker => "markers::SetMarker",
             Self::GoToMarker => "markers::GoToMarker",
+            Self::DeleteMarker => "markers::DeleteMarker",
         }
     }
 }

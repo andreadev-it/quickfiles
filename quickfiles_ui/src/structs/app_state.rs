@@ -1,14 +1,13 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
-use crate::structs::{Marker, TabData};
+use crate::structs::{Markers, TabData};
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
     pub curtab: Entity<Uuid>,
-    /// App-wide markers, set with `m<letter>` and reached with `'<letter>`
-    pub markers: HashMap<char, Marker>,
+    pub markers: Entity<Markers>,
+    pub sidebar_visible: Entity<bool>,
 }
 
 impl Global for AppState {}
@@ -21,7 +20,8 @@ impl AppState {
         Self {
             tabs: vec![tab],
             curtab: cx.new(|_| id),
-            markers: HashMap::new(),
+            markers: cx.new(|_| Markers::default()),
+            sidebar_visible: cx.new(|_| true),
         }
     }
     
@@ -51,5 +51,12 @@ impl AppState {
             .filter(|t| t.read(cx).id.eq(tab_id))
             .cloned()
             .collect();
+    }
+
+    pub fn toggle_sidebar(&self, cx: &mut App) {
+        self.sidebar_visible.update(cx, |visible, cx| {
+            *visible = !*visible;
+            cx.notify();
+        })
     }
 }

@@ -26,6 +26,11 @@ pub struct InputState {
 }
 
 impl InputState {
+    /// The operator waiting for its character, if any.
+    pub fn pending_operator(&self) -> Option<Operator> {
+        self.operator
+    }
+
     pub fn is_pending(&self) -> bool {
         self.count.is_some() || !self.keys.is_empty() || self.operator.is_some()
     }

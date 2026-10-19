@@ -1,27 +1,27 @@
-use gpui::{div, px, ParentElement, Render, Styled};
+use gpui::{AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div, px};
 
 use crate::colors;
+use crate::components::MarkersPanel;
 
-pub struct Sidebar;
-
-impl Sidebar {
-    pub fn new() -> Self {
-        Self
-    }
+pub struct Sidebar {
+    markers_panel: Entity<MarkersPanel>,
 }
 
-impl Default for Sidebar {
-    fn default() -> Self {
-        Self::new()
+impl Sidebar {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            markers_panel: cx.new(MarkersPanel::new),
+        }
     }
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex_basis(px(150.0))
-            .border_r_1()
+            .border_x_1()
+            .border_t_1()
             .border_color(colors::BORDER_COLOR)
-            .child("Sidebar")
+            .child(self.markers_panel.clone())
     }
 }
