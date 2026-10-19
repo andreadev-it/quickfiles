@@ -111,23 +111,13 @@ impl TabData {
     }
 
     pub fn get_name(&self) -> String {
-        if self.path.is_none() {
-            return "New Tab".to_string()
-        }
-        
-        let first_chars = self.path.clone()
-            .unwrap()
-            .components()
-            .map(|comp| comp
-                .as_os_str()
-                .to_str()
-                .unwrap_or("?")
-                .chars()
-                .next()
-                .unwrap() // A path component will always have at least one character
-                .to_string()
-            )
-            .collect::<Vec<String>>();
-        first_chars.join("/")
+        self.path().map(
+            |p| p.file_name()
+                .map(
+                    |name| name.to_str()
+                        .unwrap_or("?")
+                        .to_string()
+                ).unwrap_or("/".to_string())
+        ).unwrap_or("New Tab".to_string())
     }
 }
