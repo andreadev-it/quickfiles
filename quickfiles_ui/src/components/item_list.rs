@@ -85,6 +85,28 @@ pub fn set_scroll_offset(handle: &UniformListScrollHandle, y: Pixels) {
     handle.0.borrow().base_handle.set_offset(point(px(0.0), y));
 }
 
+/// Number of rows fully visible in a list tracked by `handle`.
+/// Known only once the list has been laid out with some items.
+pub fn visible_rows(handle: &UniformListScrollHandle, item_count: usize) -> Option<usize> {
+    let row_height = row_height(handle, item_count)?;
+    let viewport_height = handle.0.borrow().last_item_size?.item.height;
+    Some((viewport_height / row_height).floor() as usize)
+}
+
+/// Scrolls a list tracked by `handle` by `rows` (down when positive),
+/// without going past its top. GPUI keeps it from going past the bottom.
+pub fn scroll_by_rows(handle: &UniformListScrollHandle, rows: isize, item_count: usize) {
+    let Some(row_height) = row_height(handle, item_count) else { return };
+    let offset = handle.0.borrow().base_handle.offset().y;
+    // Scrolling down makes the offset more negative
+    set_scroll_offset(handle, (offset - row_height * rows as f32).min(px(0.0)));
+}
+
+fn row_height(handle: &UniformListScrollHandle, item_count: usize) -> Option<Pixels> {
+    let content_height = handle.0.borrow().last_item_size?.contents.height;
+    (item_count > 0).then(|| content_height / item_count as f32)
+}
+
 pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> ItemList {
     ItemList {
         id: id.into(),

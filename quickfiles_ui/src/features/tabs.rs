@@ -1,10 +1,21 @@
 use std::{env::home_dir, path::PathBuf};
-use gpui::{App, Entity, Window, actions, prelude::*};
+use directories::BaseDirs;
+use gpui::{Action, App, Entity, Window, actions, prelude::*};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use itertools::Itertools;
 use uuid::Uuid;
 use crate::{components::AppRoot, structs::{AppState, TabData}};
 
 actions!(quickfiles, [AddTab, NextTab, PrevTab, CloseTab]);
+
+/// Navigates the current tab to `path`. A leading "~" stands for the home
+/// folder, and a relative path starts from the tab's current folder.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = quickfiles)]
+pub struct NavigateTo {
+    pub path: String,
+}
 
 pub trait TabExtension {
     fn add_tab(&mut self, path: Option<PathBuf>) -> Entity<TabData>;
@@ -96,6 +107,22 @@ pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Contex
     });
     
     cx.notify();
+}
+
+pub fn navigate_to(_: &mut AppRoot, action: &NavigateTo, _win: &mut Window, cx: &mut Context<AppRoot>) {
+    let tab = cx.get_cur_tab();
+    let current = tab.read(cx).path().unwrap_or_default();
+    let path = current.join(expand_home(&action.path));
+    tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
+}
+
+/// Replaces a leading "~" with the home folder.
+fn expand_home(path: &str) -> PathBuf {
+    let home = BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+    match (path.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) => home.join(rest.trim_start_matches(['/', '\\'])),
+        _ => PathBuf::from(path),
+    }
 }
 
 pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, _cx: &mut Context<AppRoot>) {

@@ -1,6 +1,6 @@
 use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
 use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::AppState};
-use crate::features::tabs::{TabExtension, add_tab, next_tab, prev_tab, close_tab};
+use crate::features::tabs::{TabExtension, add_tab, next_tab, prev_tab, close_tab, navigate_to};
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -36,6 +36,7 @@ impl Render for AppRoot {
             .on_action(cx.listener(next_tab))
             .on_action(cx.listener(prev_tab))
             .on_action(cx.listener(close_tab))
+            .on_action(cx.listener(navigate_to))
             .flex()
             .flex_col()
             .w_full()

@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// Context whose bindings are active regardless of focus.
 pub const GLOBAL_CONTEXT: &str = "Global";
@@ -31,13 +33,14 @@ impl Operator {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    Action(String),
+    /// An action name, with the arguments to build it ("count" is overridden by a typed count)
+    Action { name: String, args: Option<Value> },
     Operator(Operator),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Binding {
     pub keys: Vec<String>,
     pub target: Target,
@@ -53,8 +56,17 @@ pub enum KeymapError {
     UnknownOperator(String),
 }
 
-/// Context name → (key sequence → action or operator name), as written in the file.
-type RawKeymap = HashMap<String, HashMap<String, String>>;
+/// A binding's value as written in the file: a name, or a name with arguments
+/// in Zed's style (`["current_folder::SelectNext", { "count": 5 }]`).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawTarget {
+    Name(String),
+    WithArgs(String, Value),
+}
+
+/// Context name → (key sequence → target), as written in the file.
+type RawKeymap = HashMap<String, HashMap<String, RawTarget>>;
 
 #[derive(Debug, Default)]
 pub struct Keymap {
@@ -78,9 +90,9 @@ impl Keymap {
         for (context, bindings) in merged {
             let bindings = bindings
                 .into_iter()
-                .map(|(keys, name)| Ok(Binding {
+                .map(|(keys, target)| Ok(Binding {
                     keys: keys.split_whitespace().map(str::to_string).collect(),
-                    target: parse_target(name, &is_action)?,
+                    target: parse_target(target, &is_action)?,
                 }))
                 .collect::<Result<Vec<_>, KeymapError>>()?;
             contexts.insert(context, bindings);
@@ -102,14 +114,19 @@ impl Keymap {
     }
 }
 
-fn parse_target(name: String, is_action: impl Fn(&str) -> bool) -> Result<Target, KeymapError> {
+/// Operators take no arguments: the ones given are ignored.
+fn parse_target(target: RawTarget, is_action: impl Fn(&str) -> bool) -> Result<Target, KeymapError> {
+    let (name, args) = match target {
+        RawTarget::Name(name) => (name, None),
+        RawTarget::WithArgs(name, args) => (name, Some(args)),
+    };
     if let Some(operator) = name.strip_prefix(OPERATOR_PREFIX) {
         return Operator::from_name(operator)
             .map(Target::Operator)
             .ok_or(KeymapError::UnknownOperator(name));
     }
     if is_action(&name) {
-        Ok(Target::Action(name))
+        Ok(Target::Action { name, args })
     } else {
         Err(KeymapError::UnknownAction(name))
     }
@@ -144,7 +161,7 @@ mod tests {
         assert_eq!(bindings[0].keys, vec!["m"]);
         assert_eq!(bindings[0].target, Target::Operator(Operator::SetMarker));
         assert_eq!(bindings[1].keys, vec!["g", "t"]);
-        assert_eq!(bindings[1].target, Target::Action("tabs::Next".into()));
+        assert_eq!(bindings[1].target, Target::Action { name: "tabs::Next".into(), args: None });
     }
 
     #[test]
@@ -156,7 +173,15 @@ mod tests {
         let bindings = keymap.bindings_for(&["Ctx"]);
         assert_eq!(bindings.len(), 2);
         let j = bindings.iter().find(|b| b.keys == ["j"]).unwrap();
-        assert_eq!(j.target, Target::Action("a::Other".into()));
+        assert_eq!(j.target, Target::Action { name: "a::Other".into(), args: None });
+    }
+
+    #[test]
+    fn parses_arguments() {
+        let keymap = Keymap::parse(&[r#"{ "Ctx": { "J": ["a::Down", { "count": 5 }] } }"#], any_action).unwrap();
+        let target = &keymap.bindings_for(&["Ctx"])[0].target;
+        let expected = Target::Action { name: "a::Down".into(), args: Some(serde_json::json!({ "count": 5 })) };
+        assert_eq!(*target, expected);
     }
 
     #[test]

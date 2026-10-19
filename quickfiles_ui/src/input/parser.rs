@@ -1,12 +1,13 @@
+use serde_json::Value;
 use crate::input::keymap::{Binding, Operator, Target};
 
 /// Result of feeding a key to the parser.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Feed<'a> {
     /// The key is part of a sequence or count still being typed.
     Pending,
     /// A binding was completed.
-    Action { name: &'a str, count: Option<usize> },
+    Action { name: &'a str, args: Option<&'a Value>, count: Option<usize> },
     /// An operator received its character.
     Operator { operator: Operator, argument: char, count: Option<usize> },
     /// The pending input was discarded (escape or an invalid sequence).
@@ -78,10 +79,10 @@ impl InputState {
         }
 
         match bindings.iter().find(|b| b.keys == self.keys).map(|b| &b.target) {
-            Some(Target::Action(name)) => {
+            Some(Target::Action { name, args }) => {
                 let count = self.count;
                 self.reset();
-                Feed::Action { name, count }
+                Feed::Action { name, args: args.as_ref(), count }
             }
             Some(Target::Operator(operator)) => {
                 // The keys are kept only to be displayed
@@ -118,7 +119,7 @@ mod tests {
     fn bindings() -> Vec<Binding> {
         let action = |keys: &str, name: &str| Binding {
             keys: keys.split(' ').map(str::to_string).collect(),
-            target: Target::Action(name.to_string()),
+            target: Target::Action { name: name.to_string(), args: None },
         };
         vec![
             action("j", "Down"),
@@ -137,30 +138,30 @@ mod tests {
     fn single_key() {
         let b = bindings();
         let feeds = feed_all(&mut InputState::default(), "j", &b);
-        assert_eq!(feeds, [Feed::Action { name: "Down", count: None }]);
+        assert_eq!(feeds, [Feed::Action { name: "Down", args: None, count: None }]);
     }
 
     #[test]
     fn count_with_multiple_digits() {
         let b = bindings();
         let feeds = feed_all(&mut InputState::default(), "1 2 j", &b);
-        assert_eq!(feeds[2], Feed::Action { name: "Down", count: Some(12) });
+        assert_eq!(feeds[2], Feed::Action { name: "Down", args: None, count: Some(12) });
     }
 
     #[test]
     fn zero_alone_is_a_key_but_extends_a_count() {
         let b = bindings();
         let mut state = InputState::default();
-        assert_eq!(feed_all(&mut state, "0", &b), [Feed::Action { name: "First", count: None }]);
+        assert_eq!(feed_all(&mut state, "0", &b), [Feed::Action { name: "First", args: None, count: None }]);
         let feeds = feed_all(&mut state, "1 0 j", &b);
-        assert_eq!(feeds[2], Feed::Action { name: "Down", count: Some(10) });
+        assert_eq!(feeds[2], Feed::Action { name: "Down", args: None, count: Some(10) });
     }
 
     #[test]
     fn sequence_with_count() {
         let b = bindings();
         let feeds = feed_all(&mut InputState::default(), "5 g t", &b);
-        assert_eq!(feeds, [Feed::Pending, Feed::Pending, Feed::Action { name: "NextTab", count: Some(5) }]);
+        assert_eq!(feeds, [Feed::Pending, Feed::Pending, Feed::Action { name: "NextTab", args: None, count: Some(5) }]);
     }
 
     #[test]

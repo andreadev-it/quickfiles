@@ -1,14 +1,23 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use gpui::{Action, App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
-use crate::components::item_list::{item_list, set_scroll_offset};
+use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [Open, GoToTop, GoToBottom]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp]);
+
+/// Opens the selected item, file or folder, with `with` (an application name
+/// or command) or, when missing, with the system's default application.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = current_folder)]
+pub struct Open {
+    #[serde(default)]
+    pub with: Option<String>,
+}
 
 /// Declares actions taking a `count`, how many times to move (1 when omitted).
 macro_rules! counted_actions {
@@ -202,13 +211,38 @@ impl CurrentFolder {
         }
     }
     
-    fn go_top(&mut self, action: &GoToTop, _: &mut Window, cx: &mut Context<Self>) {
+    fn go_top(&mut self, _: &GoToTop, _: &mut Window, cx: &mut Context<Self>) {
         self.select_index(0, cx);
     }
 
-    fn go_bottom(&mut self, action: &GoToBottom, _: &mut Window, cx: &mut Context<Self>) {
+    fn go_bottom(&mut self, _: &GoToBottom, _: &mut Window, cx: &mut Context<Self>) {
         let last = self.items.read(cx).len();
         self.select_index(last-1, cx);
+    }
+
+    fn scroll_half_page_down(&mut self, _: &ScrollHalfPageDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(true, cx);
+    }
+
+    fn scroll_half_page_up(&mut self, _: &ScrollHalfPageUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(false, cx);
+    }
+
+    /// Scrolls the view and moves the selection by half the visible rows, so the
+    /// selection keeps its place on screen until the list can't scroll anymore.
+    fn scroll_half_page(&mut self, down: bool, cx: &mut Context<Self>) {
+        let len = self.items.read(cx).len();
+        let (Some(idx), Some(visible)) = (self.current, visible_rows(&self.scroll_handle, len)) else {
+            return;
+        };
+        let rows = (visible / 2).max(1);
+        let (target, scroll) = if down {
+            ((idx + rows).min(len - 1), rows as isize)
+        } else {
+            (idx.saturating_sub(rows), -(rows as isize))
+        };
+        scroll_by_rows(&self.scroll_handle, scroll, len);
+        self.select_index(target, cx);
     }
 
     fn go_parent(&mut self, action: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
@@ -239,19 +273,28 @@ impl CurrentFolder {
 
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
-    fn open(&mut self, _: &Open, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tab.clone() else { return };
-        let Some(item) = self.current.and_then(|idx| self.items.read(cx).get(idx).cloned()) else {
-            return;
-        };
-        let Some(mut path) = tab.read(cx).path() else { return };
-        path.push(&item.file_name);
-
+    fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
+        let Some((item, path)) = self.selected_item(cx) else { return };
         if item.is_dir() {
-            tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
-        } else if let Err(e) = open::that_detached(&path) {
-            eprintln!("Could not open {}: {}", path.display(), e);
+            if let Some(tab) = self.tab.clone() {
+                tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
+            }
+        } else {
+            open_path(&path, None);
         }
+    }
+
+    fn open(&mut self, action: &Open, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, path)) = self.selected_item(cx) {
+            open_path(&path, action.with.clone());
+        }
+    }
+
+    /// The selected item and its full path.
+    fn selected_item(&self, cx: &App) -> Option<(QuickItem, PathBuf)> {
+        let item = self.current.and_then(|idx| self.items.read(cx).get(idx).cloned())?;
+        let path = self.path.as_ref()?.join(&item.file_name);
+        Some((item, path))
     }
 }
 
@@ -272,6 +315,9 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::go_top))
             .on_action(cx.listener(Self::go_bottom))
             .on_action(cx.listener(Self::go_parent))
+            .on_action(cx.listener(Self::scroll_half_page_down))
+            .on_action(cx.listener(Self::scroll_half_page_up))
+            .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::jump_back))
             .on_action(cx.listener(Self::jump_forward))
@@ -312,6 +358,17 @@ impl Render for CurrentFolder {
                             }
                         })
             )
+    }
+}
+
+/// Opens `path` with the application `with`, or the system's default one.
+fn open_path(path: &Path, with: Option<String>) {
+    let result = match with {
+        Some(app) => open::with_detached(path, app),
+        None => open::that_detached(path),
+    };
+    if let Err(e) = result {
+        eprintln!("Could not open {}: {}", path.display(), e);
     }
 }
 

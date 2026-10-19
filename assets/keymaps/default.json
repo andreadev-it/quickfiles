@@ -22,11 +22,14 @@
         "k": "current_folder::SelectPrev",
         "up": "current_folder::SelectPrev",
         "h": "current_folder::GoToParent",
-        "l": "current_folder::Open",
+        "l": "current_folder::Enter",
+        "enter": "current_folder::Enter",
         "ctrl-o": "current_folder::JumpBack",
         "ctrl-i": "current_folder::JumpForward",
         "g g": "current_folder::GoToTop",
         "G": "current_folder::GoToBottom",
+        "ctrl-d": "current_folder::ScrollHalfPageDown",
+        "ctrl-u": "current_folder::ScrollHalfPageUp",
         "m": "operator::SetMarker",
         "'": "operator::GoToMarker"
     }

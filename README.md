@@ -5,8 +5,8 @@ The goal is to have a simple file manager that's easy to navigate with vim-like 
 
 Wishlist and goals:
 - [ ] Three-pane layout (ranger-like)
-- [ ] Moving within folders (`hjkl`, `gg`, `G`, `<ctrl>-d/<ctrl>-u`, `<ctrl>-o/<ctrl>-i`)
-- [ ] Open files (`<enter>`)
+- [x] Moving within folders (`hjkl`, `gg`, `G`, `<ctrl>-d/<ctrl>-u`, `<ctrl>-o/<ctrl>-i`)
+- [x] Open files (`<enter>`)
 - [ ] Show file/folder info (in the bottom info bar)
 - [ ] Sidebar with list of devices (use special marks or `gd` to focus and `j/k <enter>` to move and open)
 - [ ] Add session and global marks (`m[letter]`) and go to marks with `'[letter]`.
@@ -15,7 +15,7 @@ Wishlist and goals:
 - [ ] Move, copy, rename and delete (`d/p`, `y/p`, `r`, `<del>`)
 - [ ] Select files (`<space>`)
 - [ ] Search for files (`g/`)
-- [ ] Multiple tabs (`gt`, `gT`)
+- [x] Multiple tabs (`gt`, `gT`)
 - [ ] "Open with..." (`<alt><enter>`)
 - [ ] File previews
 - [ ] Drag and drop

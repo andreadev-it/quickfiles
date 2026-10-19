@@ -56,8 +56,8 @@ pub fn init(cx: &mut App) {
         match feed {
             Feed::Unhandled => return,
             Feed::Pending | Feed::Cancelled => {}
-            Feed::Action { name, count } => {
-                dispatch(name, count.map(|count| json!({ "count": count })), window, cx);
+            Feed::Action { name, args, count } => {
+                dispatch(name, action_params(args, count), window, cx);
             }
             Feed::Operator { operator, argument, count: _ } => {
                 dispatch(operator.action_name(), Some(json!({ "letter": argument })), window, cx);
@@ -65,6 +65,18 @@ pub fn init(cx: &mut App) {
         }
         cx.stop_propagation();
     }).detach();
+}
+
+/// The binding's arguments, with "count" replaced by the typed one.
+fn action_params(args: Option<&serde_json::Value>, count: Option<usize>) -> Option<serde_json::Value> {
+    let mut params = args.cloned();
+    if let Some(count) = count {
+        match params.as_mut().and_then(|p| p.as_object_mut()) {
+            Some(object) => { object.insert("count".into(), json!(count)); }
+            None => params = Some(json!({ "count": count })),
+        }
+    }
+    params
 }
 
 fn dispatch(name: &str, params: Option<serde_json::Value>, window: &mut Window, cx: &mut App) {
