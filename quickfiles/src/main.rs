@@ -1,5 +1,6 @@
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size, Focusable};
-use quickfiles_ui::keybinds::bind_keys;
+use quickfiles_ui::features::markers;
+use quickfiles_ui::input;
 use quickfiles_ui::assets::Assets;
 use quickfiles_ui::components::AppRoot;
 use quickfiles_ui::features::tabs::TabExtension;
@@ -11,7 +12,8 @@ fn main() {
     Application::with_platform(current_platform(false))
         .with_assets(Assets)
         .run(|cx: &mut App| {
-            bind_keys(cx);
+            input::init(cx);
+            markers::init(cx);
 
             let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);
 

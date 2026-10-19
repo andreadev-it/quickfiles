@@ -1,11 +1,14 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
-use crate::structs::TabData;
+use crate::structs::{Marker, TabData};
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
-    pub curtab: Entity<Uuid>
+    pub curtab: Entity<Uuid>,
+    /// App-wide markers, set with `m<letter>` and reached with `'<letter>`
+    pub markers: HashMap<char, Marker>,
 }
 
 impl Global for AppState {}
@@ -17,7 +20,8 @@ impl AppState {
         
         Self {
             tabs: vec![tab],
-            curtab: cx.new(|_| id)
+            curtab: cx.new(|_| id),
+            markers: HashMap::new(),
         }
     }
     

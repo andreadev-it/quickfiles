@@ -6,9 +6,13 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.102"
 chrono = "0.4.44"
+directories = "6.0.0"
 gpui-unofficial = "1.24.2"
 itertools = "0.14.0"
 open = "5.3.3"
 rust-embed = { version = "8.11.0", features = ["include-exclude"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 thiserror = "2.0.21"
 uuid = "1.25.0"

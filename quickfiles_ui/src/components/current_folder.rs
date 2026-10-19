@@ -1,12 +1,44 @@
 use std::path::PathBuf;
-use gpui::{App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use crate::colors;
 use crate::components::item_list::{item_list, set_scroll_offset};
 use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [SelectNext, SelectPrev, GoToParent, Open, JumpBack, JumpForward]);
+actions!(current_folder, [Open]);
+
+/// Declares actions taking a `count`, how many times to move (1 when omitted).
+macro_rules! counted_actions {
+    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+        #[action(namespace = current_folder)]
+        pub struct $name {
+            #[serde(default = "one")]
+            pub count: usize,
+        }
+    )*};
+}
+
+fn one() -> usize {
+    1
+}
+
+counted_actions!(
+    /// Selects the item `count` rows below
+    SelectNext,
+    /// Selects the item `count` rows above
+    SelectPrev,
+    /// Goes up `count` folders
+    GoToParent,
+    /// Goes back `count` entries in the jump list
+    JumpBack,
+    /// Goes forward `count` entries in the jump list
+    JumpForward,
+);
 
 pub const KEY_CONTEXT: &str = "CurrentFolder";
 
@@ -156,39 +188,43 @@ impl CurrentFolder {
         cx.notify();
     }
 
-    fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        let len = self.items.read(cx).len();
-        if let Some(idx) = self.current && idx + 1 < len {
-            self.select_index(idx + 1, cx);
+    // Moves stop at the first and last item
+    fn select_next(&mut self, action: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        let last = self.items.read(cx).len().saturating_sub(1);
+        if let Some(idx) = self.current && idx < last {
+            self.select_index(idx.saturating_add(action.count).min(last), cx);
         }
     }
 
-    fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_prev(&mut self, action: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(idx) = self.current && idx > 0 {
-            self.select_index(idx - 1, cx);
+            self.select_index(idx.saturating_sub(action.count), cx);
         }
     }
 
-    fn go_parent(&mut self, _: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
+    fn go_parent(&mut self, action: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tab.clone() else { return };
         tab.update(cx, |tab, cx| {
-            // navigate_to selects the folder we are leaving
-            let parent = tab.path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf());
-            if parent.is_some() {
-                tab.navigate_to(parent, cx);
+            // A single navigation, stopping at the root: navigate_to selects
+            // the folder we came from
+            let ancestor = tab.path.as_ref()
+                .and_then(|p| p.ancestors().skip(1).take(action.count).last())
+                .map(|p| p.to_path_buf());
+            if ancestor.is_some() {
+                tab.navigate_to(ancestor, cx);
             }
         });
     }
 
-    fn jump_back(&mut self, _: &JumpBack, _: &mut Window, cx: &mut Context<Self>) {
+    fn jump_back(&mut self, action: &JumpBack, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.jump_back(cx));
+            tab.update(cx, |tab, cx| tab.jump_back(action.count, cx));
         }
     }
 
-    fn jump_forward(&mut self, _: &JumpForward, _: &mut Window, cx: &mut Context<Self>) {
+    fn jump_forward(&mut self, action: &JumpForward, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.jump_forward(cx));
+            tab.update(cx, |tab, cx| tab.jump_forward(action.count, cx));
         }
     }
 

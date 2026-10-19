@@ -1,0 +1,31 @@
+// Default quickfiles keymap.
+//
+// Bindings are grouped by key context: "Global" applies everywhere, the other
+// contexts only while the focused element is inside them.
+// Sequences are written with spaces between keys ("g t"). A count typed before
+// a binding ("5j") is passed to the action, which decides what it means.
+// Values starting with "operator::" wait for one more character ("m a").
+//
+// Comments are allowed only on their own lines.
+{
+    "Global": {
+        "ctrl-t": "quickfiles::AddTab",
+        "t n": "quickfiles::AddTab",
+        "t c": "quickfiles::CloseTab",
+        "ctrl-tab": "quickfiles::NextTab",
+        "g t": "quickfiles::NextTab",
+        "g T": "quickfiles::PrevTab"
+    },
+    "CurrentFolder": {
+        "j": "current_folder::SelectNext",
+        "down": "current_folder::SelectNext",
+        "k": "current_folder::SelectPrev",
+        "up": "current_folder::SelectPrev",
+        "h": "current_folder::GoToParent",
+        "l": "current_folder::Open",
+        "ctrl-o": "current_folder::JumpBack",
+        "ctrl-i": "current_folder::JumpForward",
+        "m": "operator::SetMarker",
+        "'": "operator::GoToMarker"
+    }
+}

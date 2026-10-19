@@ -56,16 +56,26 @@ impl TabData {
         self.set_path(new_path, coming_from, cx);
     }
 
-    /// Goes back in the jump list, restoring the last known selection.
-    pub fn jump_back(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.history.back() {
+    /// Navigates to `path` selecting `selected`, or the remembered selection when `None`.
+    pub fn navigate_to_item(&mut self, path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
+        self.history.push(path.clone());
+        self.set_path(Some(path), selected, cx);
+    }
+
+    /// Goes back `count` entries in the jump list (as far as possible),
+    /// restoring the last known selection.
+    pub fn jump_back(&mut self, count: usize, cx: &mut Context<Self>) {
+        let target = (0..count).map_while(|_| self.history.back()).last();
+        if let Some(path) = target {
             self.set_path(Some(path), None, cx);
         }
     }
 
-    /// Goes forward in the jump list, restoring the last known selection.
-    pub fn jump_forward(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.history.forward() {
+    /// Goes forward `count` entries in the jump list (as far as possible),
+    /// restoring the last known selection.
+    pub fn jump_forward(&mut self, count: usize, cx: &mut Context<Self>) {
+        let target = (0..count).map_while(|_| self.history.forward()).last();
+        if let Some(path) = target {
             self.set_path(Some(path), None, cx);
         }
     }

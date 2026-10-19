@@ -1,0 +1,125 @@
+//! Vim-like keyboard input. Keystrokes are intercepted before GPUI's own key
+//! bindings, parsed against the keymap (counts, sequences, operators) and
+//! turned into actions built by name, so this module knows no feature actions.
+
+mod keymap;
+mod parser;
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use directories::ProjectDirs;
+use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, Window};
+use serde_json::json;
+use crate::assets::Assets;
+use keymap::{GLOBAL_CONTEXT, Keymap};
+use parser::Feed;
+
+pub use keymap::{KeymapError, Operator};
+pub use parser::InputState;
+
+const DEFAULT_KEYMAP_PATH: &str = "keymaps/default.json";
+const USER_KEYMAP_FILE: &str = "keymap.json";
+
+/// Keys sent when a modifier is pressed and released alone.
+const STANDALONE_MODIFIERS: &[&str] = &["shift", "control", "alt", "platform", "function"];
+
+struct GlobalInputState(Entity<InputState>);
+
+impl Global for GlobalInputState {}
+
+/// Observable state of the command being typed. Requires `init`.
+pub fn input_state(cx: &App) -> Entity<InputState> {
+    cx.global::<GlobalInputState>().0.clone()
+}
+
+/// Loads the keymap and starts handling keystrokes.
+pub fn init(cx: &mut App) {
+    let keymap = load_keymap(cx);
+    let state = cx.new(|_| InputState::default());
+    cx.set_global(GlobalInputState(state.clone()));
+
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let key = key_name(&event.keystroke);
+        if STANDALONE_MODIFIERS.contains(&key.as_str()) {
+            return;
+        }
+        let contexts = active_contexts(&keymap, &event.context_stack);
+        let bindings = keymap.bindings_for(&contexts);
+
+        let feed = state.update(cx, |state, cx| {
+            let feed = state.feed(&key, &bindings);
+            cx.notify();
+            feed
+        });
+
+        match feed {
+            Feed::Unhandled => return,
+            Feed::Pending | Feed::Cancelled => {}
+            Feed::Action { name, count } => {
+                dispatch(name, count.map(|count| json!({ "count": count })), window, cx);
+            }
+            Feed::Operator { operator, argument, count: _ } => {
+                dispatch(operator.action_name(), Some(json!({ "letter": argument })), window, cx);
+            }
+        }
+        cx.stop_propagation();
+    }).detach();
+}
+
+fn dispatch(name: &str, params: Option<serde_json::Value>, window: &mut Window, cx: &mut App) {
+    match cx.build_action(name, params) {
+        Ok(action) => window.dispatch_action(action, cx),
+        Err(e) => eprintln!("Could not build action {name}: {e}"),
+    }
+}
+
+/// Writes a keystroke the way the keymap does: the typed character when there
+/// is one ("T", "'"), otherwise the key with its modifiers ("ctrl-o", "escape").
+fn key_name(keystroke: &Keystroke) -> String {
+    let modifiers = &keystroke.modifiers;
+    let has_command_modifier = modifiers.control || modifiers.alt || modifiers.platform || modifiers.function;
+    match &keystroke.key_char {
+        Some(c) if !has_command_modifier && !c.trim().is_empty() => c.clone(),
+        _ => keystroke.unparse(),
+    }
+}
+
+/// Keymap contexts matching the focused element, innermost first, then the global one.
+fn active_contexts<'a>(keymap: &'a Keymap, stack: &[KeyContext]) -> Vec<&'a str> {
+    let mut contexts = Vec::new();
+    for key_context in stack.iter().rev() {
+        for name in keymap.context_names() {
+            if name != GLOBAL_CONTEXT && key_context.contains(name) && !contexts.contains(&name) {
+                contexts.push(name);
+            }
+        }
+    }
+    contexts.push(GLOBAL_CONTEXT);
+    contexts
+}
+
+/// The default keymap, extended by the user's one when present.
+/// An invalid user keymap is reported and ignored.
+fn load_keymap(cx: &App) -> Keymap {
+    let is_action = |name: &str| cx.all_action_names().contains(&name);
+    let default = Assets::get(DEFAULT_KEYMAP_PATH).expect("the default keymap is embedded");
+    let default = std::str::from_utf8(&default.data).expect("the default keymap is UTF-8");
+
+    if let Some(path) = user_keymap_path() {
+        match fs::read_to_string(&path) {
+            Ok(user) => match Keymap::parse(&[default, &user], is_action) {
+                Ok(keymap) => return keymap,
+                Err(e) => eprintln!("Ignoring keymap {}: {e}", path.display()),
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => eprintln!("Could not read keymap {}: {e}", path.display()),
+        }
+    }
+    Keymap::parse(&[default], is_action).expect("the default keymap is valid")
+}
+
+pub fn user_keymap_path() -> Option<PathBuf> {
+    ProjectDirs::from("it", "andreadev", "quickfiles")
+        .map(|dirs| dirs.config_dir().join(USER_KEYMAP_FILE))
+}
