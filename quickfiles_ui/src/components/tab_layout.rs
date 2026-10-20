@@ -1,20 +1,24 @@
 use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
 
 use crate::components::current_folder::{CurrentFolder, current_folder_view};
+use crate::components::preview::{Preview, preview_view};
 use crate::components::parent_folder::{ParentFolder, parent_folder_view};
 use crate::{components::breadcrumbs::breadcrumbs, structs::AppState};
 use crate::features::tabs::TabExtension;
 
 pub struct TabLayout {
     cur_folder_view: Entity<CurrentFolder>,
-    parent_folder_view: Entity<ParentFolder>
+    parent_folder_view: Entity<ParentFolder>,
+    preview_view: Entity<Preview>,
 }
 
 impl TabLayout {
     pub fn new(cx: &mut App) -> Self {
+        let cur_folder_view = current_folder_view(cx);
         TabLayout {
-            cur_folder_view: current_folder_view(cx),
-            parent_folder_view: parent_folder_view(cx)
+            preview_view: preview_view(&cur_folder_view, cx),
+            cur_folder_view,
+            parent_folder_view: parent_folder_view(cx),
         }
     }
 }
@@ -48,6 +52,7 @@ impl Render for TabLayout {
                             .flex_grow(1.0)
                             .child(self.parent_folder_view.clone())
                             .child(self.cur_folder_view.clone())
+                            .child(self.preview_view.clone())
                     )
             })
     }

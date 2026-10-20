@@ -11,6 +11,7 @@ mod tab_path;
 pub(crate) mod current_folder;
 mod parent_folder;
 mod markers_panel;
+pub(crate) mod preview;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;

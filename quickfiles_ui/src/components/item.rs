@@ -44,7 +44,7 @@ impl RenderOnce for Item {
             )
             .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
             .px_2()
-            .child(self.entry.file_name.clone())
+            .child(self.entry.file_name().into_owned())
     }
 }
 

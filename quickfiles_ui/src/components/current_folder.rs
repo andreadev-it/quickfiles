@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use gpui::{Action, App, Entity, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
@@ -51,6 +51,9 @@ counted_actions!(
 
 pub const KEY_CONTEXT: &str = "CurrentFolder";
 
+/// Emitted when the selected item may have changed.
+pub struct SelectedItemChanged(pub Option<QuickItem>);
+
 pub struct CurrentFolder {
     /// Path whose content is currently loaded in `items`
     path: Option<PathBuf>,
@@ -64,6 +67,8 @@ pub struct CurrentFolder {
     scroll_handle: UniformListScrollHandle,
     pub focus_handle: FocusHandle
 }
+
+impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
 
 impl CurrentFolder {
     pub fn new(cx: &mut App) -> Self {
@@ -139,7 +144,7 @@ impl CurrentFolder {
         let entry = PathCacheEntry {
             selected: self.current
                 .and_then(|idx| self.items.read(cx).get(idx))
-                .map(|item| item.file_name.clone()),
+                .map(|item| item.file_name().into_owned()),
             scroll_offset: self.scroll_handle.0.borrow().base_handle.offset().y,
         };
         tab.update(cx, |tab, _| tab.update_path_cache(path, entry));
@@ -151,7 +156,7 @@ impl CurrentFolder {
         // Selections made here are already cached: only resync on external ones
         let in_sync = self.current
             .and_then(|idx| items.get(idx))
-            .map(|item| &item.file_name) == selected.as_ref();
+            .map(|item| item.file_name().into_owned()) == selected;
         if !in_sync {
             self.sync_selection(cx);
             cx.notify();
@@ -163,17 +168,18 @@ impl CurrentFolder {
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tab.clone() else {
             self.current = None;
+            self.emit_selected_item(cx);
             return;
         };
         let selected = tab.read(cx).selected();
         let items = self.items.read(cx);
         let found = selected
             .as_ref()
-            .and_then(|name| items.iter().position(|item| &item.file_name == name));
+            .and_then(|name| items.iter().position(|item| item.file_name() == name.as_str()));
         let idx = found.or(if items.is_empty() { None } else { Some(0) });
         let fallback_name = match found {
             Some(_) => None,
-            None => Some(idx.map(|i| items[i].file_name.clone()))
+            None => Some(idx.map(|i| items[i].file_name().into_owned()))
         };
 
         self.current = idx;
@@ -183,10 +189,11 @@ impl CurrentFolder {
         if let Some(name) = fallback_name {
             tab.update(cx, |tab, cx| tab.select(name, cx));
         }
+        self.emit_selected_item(cx);
     }
 
     fn select_index(&mut self, idx: usize, cx: &mut Context<Self>) {
-        let Some(name) = self.items.read(cx).get(idx).map(|item| item.file_name.clone()) else {
+        let Some(name) = self.items.read(cx).get(idx).map(|item| item.file_name().into_owned()) else {
             return;
         };
         self.current = Some(idx);
@@ -194,7 +201,13 @@ impl CurrentFolder {
         if let Some(tab) = self.tab.clone() {
             tab.update(cx, |tab, cx| tab.select(Some(name), cx));
         }
+        self.emit_selected_item(cx);
         cx.notify();
+    }
+
+    fn emit_selected_item(&mut self, cx: &mut Context<Self>) {
+        let item = self.selected_item(cx);
+        cx.emit(SelectedItemChanged(item));
     }
 
     // Moves stop at the first and last item
@@ -274,27 +287,24 @@ impl CurrentFolder {
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        let Some((item, path)) = self.selected_item(cx) else { return };
+        let Some(item) = self.selected_item(cx) else { return };
         if item.is_dir() {
             if let Some(tab) = self.tab.clone() {
-                tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
+                tab.update(cx, |tab, cx| tab.navigate_to(Some(item.path), cx));
             }
         } else {
-            open_path(&path, None);
+            open_path(&item.path, None);
         }
     }
 
     fn open(&mut self, action: &Open, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, path)) = self.selected_item(cx) {
-            open_path(&path, action.with.clone());
+        if let Some(item) = self.selected_item(cx) {
+            open_path(&item.path, action.with.clone());
         }
     }
 
-    /// The selected item and its full path.
-    fn selected_item(&self, cx: &App) -> Option<(QuickItem, PathBuf)> {
-        let item = self.current.and_then(|idx| self.items.read(cx).get(idx).cloned())?;
-        let path = self.path.as_ref()?.join(&item.file_name);
-        Some((item, path))
+    pub fn selected_item(&self, cx: &App) -> Option<QuickItem> {
+        self.current.and_then(|idx| self.items.read(cx).get(idx).cloned())
     }
 }
 
@@ -323,7 +333,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::jump_forward))
             .flex()
             .flex_col()
-            .flex_grow(1.0)
+            .flex_grow(2.0)
             .flex_basis(px(0.0))
             .when(
                 self.error.is_none() && self.items.read(cx).is_empty(),
@@ -346,13 +356,7 @@ impl Render for CurrentFolder {
                         move |evt, _, cx| {
                             if evt.item.is_dir() {
                                 let tab = cx.get_cur_tab();
-                                tab.update(cx, |tab, cx| {
-                                    // I'm unwrapping because if an item in the current folder has been clicked,
-                                    // it means that the current tab path must exist.
-                                    let mut path = tab.path.clone().unwrap();
-                                    path.push(evt.item.file_name);
-                                    tab.navigate_to(Some(path), cx);
-                                })
+                                tab.update(cx, |tab, cx| tab.navigate_to(Some(evt.item.path), cx))
                             } else {
                                 view.update(cx, |this, cx| this.select_index(evt.index, cx));
                             }

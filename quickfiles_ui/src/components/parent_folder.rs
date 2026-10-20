@@ -49,7 +49,7 @@ impl ParentFolder {
         let cur_name = path_opt.as_ref()
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().to_string());
-        self.current = cur_name.and_then(|name| items.iter().position(|item| item.file_name == name));
+        self.current = cur_name.and_then(|name| items.iter().position(|item| item.file_name() == name.as_str()));
         self.items = cx.new(|_| items);
 
         // The path cache entry of the parent folder may be saved by CurrentFolder while
@@ -81,7 +81,7 @@ impl Render for ParentFolder {
         div()
             .flex()
             .flex_col()
-            .flex_basis(px(150.0))
+            .flex_grow_1()
             .child(
                 item_list("parent_files", self.items.clone())
                     .current(self.current)
@@ -90,13 +90,7 @@ impl Render for ParentFolder {
                         |evt, _, cx| {
                             if evt.item.is_dir() {
                                 let tab = cx.get_cur_tab();
-                                tab.update(cx, |tab, cx| {
-                                    // I'm unwrapping because if an item in the current folder has been clicked,
-                                    // it means that the current tab path must exist.
-                                    let mut path = tab.path.clone().unwrap().parent().unwrap().to_owned();
-                                    path.push(evt.item.file_name);
-                                    tab.navigate_to(Some(path), cx);
-                                })
+                                tab.update(cx, |tab, cx| tab.navigate_to(Some(evt.item.path), cx))
                             }
                         })
             )
