@@ -29,7 +29,7 @@ impl AppState {
         let id = self.curtab.read(cx);
         self.tabs
             .iter()
-            .find(|t| t.read(cx).id.eq(id))
+            .find(|t| t.read(cx).id == *id)
             .expect("In no case there should be an app without and active tab.")
             .clone()
     }
@@ -44,13 +44,26 @@ impl AppState {
         id
     }
     
-    pub fn remove_tab(&mut self, tab_id: &Uuid, cx: &App) {
-        self.tabs = self
-            .tabs
-            .iter()
-            .filter(|t| t.read(cx).id.eq(tab_id))
-            .cloned()
-            .collect();
+    pub fn remove_tab(&mut self, tab_id: &Uuid, cx: &mut App) {
+        if self.tabs.len() == 1 {
+            return;
+        }
+        
+        // checks that the id is in the tab list
+        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id == *tab_id) else {
+            return;
+        };
+        
+        self.tabs.remove(idx);
+
+        if *self.curtab.read(cx) == *tab_id {
+            // There were at least two tabs, so at least one is left
+            let next_id = self.tabs.get(idx).or(self.tabs.last()).unwrap().read(cx).id;
+            self.curtab.update(cx, |id, cx| {
+                *id = next_id;
+                cx.notify();
+            });
+        }
     }
 
     pub fn toggle_sidebar(&self, cx: &mut App) {

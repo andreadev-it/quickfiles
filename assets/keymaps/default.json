@@ -13,6 +13,7 @@
         "ctrl-b": "quickfiles::ToggleSidebar",
         "t n": "quickfiles::AddTab",
         "t c": "quickfiles::CloseTab",
+        "ctrl-w": "quickfiles::CloseTab",
         "ctrl-tab": "quickfiles::NextTab",
         "g t": "quickfiles::NextTab",
         "g T": "quickfiles::PrevTab"

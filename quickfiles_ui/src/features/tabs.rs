@@ -125,23 +125,12 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, _cx: &mut Context<AppRoot>) {
-    // cx.update_global::<AppState, _>(|state, cx| {
-    //     let index = *state.curtab.read(cx);
-    //     let tabs_len = state.tabs.len();
-        
-    //     if index >= state.tabs.len() {
-    //         println!("Cannot close tab: index out of bounds");
-    //         return;
-    //     }
+/// Closes the current tab (see `AppState::remove_tab`).
+pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
+    cx.update_global::<AppState, _>(|state, cx| {
+        let cur_id = *state.curtab.read(cx);
+        state.remove_tab(&cur_id, cx);
+    });
 
-    //     if tabs_len == 1 {
-    //         println!("Cannot close last tab");
-    //         return;
-    //     }
-        
-    //     state.tabs.remove(index);
-    // });
-    
-    // cx.notify();
+    cx.notify();
 }
