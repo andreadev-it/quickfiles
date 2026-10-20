@@ -3924,6 +3924,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quickfiles_core"
+version = "0.1.0"
+
+[[package]]
 name = "quickfiles_daemon"
 version = "0.1.0"
 

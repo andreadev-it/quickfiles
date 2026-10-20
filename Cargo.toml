@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "quickfiles",
+    "quickfiles_core",
     "quickfiles_ui",
     "quickfiles_daemon",
 ]
