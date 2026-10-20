@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use serde::Deserialize;
 use serde_json::Value;
+use quickfiles_core::json::strip_comments;
 
 /// Context whose bindings are active regardless of focus.
 pub const GLOBAL_CONTEXT: &str = "Global";
@@ -133,16 +134,6 @@ fn parse_target(target: RawTarget, is_action: impl Fn(&str) -> bool) -> Result<T
     } else {
         Err(KeymapError::UnknownAction(name))
     }
-}
-
-/// Removes the lines that are comments. Comments after a value are not supported,
-/// which keeps this from having to understand JSON strings.
-fn strip_comments(source: &str) -> String {
-    source
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[cfg(test)]

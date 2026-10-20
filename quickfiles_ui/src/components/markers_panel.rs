@@ -1,5 +1,6 @@
 use gpui::{Entity, FontWeight, InteractiveElement, MouseButton, ParentElement, Render, Styled, div};
 
+use quickfiles_core::config::Config;
 use crate::colors;
 use crate::features::markers::navigate_to_marker;
 use crate::input::{self, InputState, Operator};
@@ -8,6 +9,7 @@ use crate::structs::{AppState, Markers};
 pub struct MarkersPanel {
     markers: Entity<Markers>,
     input_state: Entity<InputState>,
+    config: Entity<Config>,
 }
 
 impl MarkersPanel {
@@ -17,13 +19,15 @@ impl MarkersPanel {
         // To show the letters while a marker is being chosen
         let input_state = input::input_state(cx);
         cx.observe(&input_state, |_, _, cx| cx.notify()).detach();
-        Self { markers, input_state }
+        let config = cx.global::<AppState>().config.clone();
+        cx.observe(&config, |_, _, cx| cx.notify()).detach();
+        Self { markers, input_state, config }
     }
 }
 
 impl Render for MarkersPanel {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::prelude::Context<Self>) -> impl gpui::prelude::IntoElement {
-        let choosing_marker = matches!(
+        let show_hints = self.config.read(cx).markers.always_show_hints || matches!(
             self.input_state.read(cx).pending_operator(),
             Some(Operator::GoToMarker | Operator::DeleteMarker)
         );
@@ -53,7 +57,7 @@ impl Render for MarkersPanel {
                         .rounded_sm()
                         .border_1()
                         .border_color(colors::BORDER_COLOR)
-                        .opacity(if choosing_marker { 1.0 } else { 0.0 })
+                        .opacity(if show_hints { 1.0 } else { 0.0 })
                         .child(letter.to_string())
                 )
         }).collect::<Vec<_>>();

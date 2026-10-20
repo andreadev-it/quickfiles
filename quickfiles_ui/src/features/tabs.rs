@@ -1,5 +1,5 @@
-use std::{env::home_dir, path::PathBuf};
-use directories::BaseDirs;
+use std::path::PathBuf;
+use quickfiles_core::paths::expand_home;
 use gpui::{Action, App, Entity, Window, actions, prelude::*};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -58,8 +58,8 @@ impl TabExtension for App {
 
 pub fn add_tab(_: &mut AppRoot, _: &AddTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
     cx.update_global::<AppState, _>(|state, cx| {
-        let path = home_dir().unwrap();
-        state.add_tab(Some(path), cx);
+        let path = state.config.read(cx).start_folder();
+        state.add_tab(path, cx);
     });
 
     cx.notify();
@@ -114,15 +114,6 @@ pub fn navigate_to(_: &mut AppRoot, action: &NavigateTo, _win: &mut Window, cx: 
     let current = tab.read(cx).path().unwrap_or_default();
     let path = current.join(expand_home(&action.path));
     tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
-}
-
-/// Replaces a leading "~" with the home folder.
-fn expand_home(path: &str) -> PathBuf {
-    let home = BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-    match (path.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) => home.join(rest.trim_start_matches(['/', '\\'])),
-        _ => PathBuf::from(path),
-    }
 }
 
 /// Closes the current tab (see `AppState::remove_tab`).

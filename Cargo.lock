@@ -3920,12 +3920,19 @@ version = "0.1.0"
 dependencies = [
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
+ "quickfiles_core",
  "quickfiles_ui",
 ]
 
 [[package]]
 name = "quickfiles_core"
 version = "0.1.0"
+dependencies = [
+ "directories",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "quickfiles_daemon"
@@ -3937,10 +3944,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "directories",
  "gpui-unofficial",
  "itertools",
  "open",
+ "quickfiles_core",
  "rust-embed",
  "schemars",
  "serde",

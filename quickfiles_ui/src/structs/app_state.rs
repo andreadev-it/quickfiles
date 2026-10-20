@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use quickfiles_core::config::Config;
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
 use crate::structs::{Markers, TabData};
@@ -9,12 +10,15 @@ pub struct AppState {
     pub markers: Entity<Markers>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
+    /// The user's configuration, as loaded at startup
+    pub config: Entity<Config>,
 }
 
 impl Global for AppState {}
 
 impl AppState {
-    pub fn new(cx: &mut App) -> Self {
+    /// Sidebar and relative numbers start as set in `config`.
+    pub fn new(config: Config, cx: &mut App) -> Self {
         let tab = cx.new(|_| TabData::new(None));
         let id = tab.read(cx).id;
         
@@ -22,8 +26,9 @@ impl AppState {
             tabs: vec![tab],
             curtab: cx.new(|_| id),
             markers: cx.new(|_| Markers::default()),
-            sidebar_visible: cx.new(|_| true),
-            relative_numbers: cx.new(|_| false),
+            sidebar_visible: cx.new(|_| config.sidebar.visible),
+            relative_numbers: cx.new(|_| config.relative_numbers),
+            config: cx.new(|_| config),
         }
     }
     

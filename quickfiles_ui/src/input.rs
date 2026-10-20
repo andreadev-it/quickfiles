@@ -8,7 +8,6 @@ mod parser;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use directories::ProjectDirs;
 use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, Window};
 use serde_json::json;
 use crate::assets::Assets;
@@ -132,6 +131,5 @@ fn load_keymap(cx: &App) -> Keymap {
 }
 
 pub fn user_keymap_path() -> Option<PathBuf> {
-    ProjectDirs::from("it", "andreadev", "quickfiles")
-        .map(|dirs| dirs.config_dir().join(USER_KEYMAP_FILE))
+    quickfiles_core::paths::config_dir().map(|dir| dir.join(USER_KEYMAP_FILE))
 }
