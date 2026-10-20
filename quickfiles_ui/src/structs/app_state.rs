@@ -25,7 +25,7 @@ impl AppState {
         Self {
             tabs: vec![tab],
             curtab: cx.new(|_| id),
-            markers: cx.new(|_| Markers::default()),
+            markers: cx.new(|_| Markers::load()),
             sidebar_visible: cx.new(|_| config.sidebar.visible),
             relative_numbers: cx.new(|_| config.relative_numbers),
             config: cx.new(|_| config),

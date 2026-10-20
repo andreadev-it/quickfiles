@@ -8,4 +8,4 @@ pub use quick_item::{QuickItem,ItemType};
 pub use app_state::AppState;
 pub use tab_data::{TabData, TabEvent};
 pub use history::PathCacheEntry;
-pub use marker::{Marker, Markers};
+pub use marker::Markers;

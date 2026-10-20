@@ -2,16 +2,16 @@ use gpui::{Action, App};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::features::tabs::TabExtension;
-use crate::structs::{AppState, Marker};
+use crate::structs::AppState;
 
-/// Remembers the current folder and selection under `letter`.
+/// Remembers the current folder under `letter`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = markers)]
 pub struct SetMarker {
     pub letter: char,
 }
 
-/// Navigates to the marker saved under `letter`, selecting its item.
+/// Navigates to the marker saved under `letter`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = markers)]
 pub struct GoToMarker {
@@ -39,11 +39,9 @@ fn delete_marker(action: &DeleteMarker, cx: &mut App) {
 
 fn set_marker(action: &SetMarker, cx: &mut App) {
     let tab = cx.get_cur_tab();
-    let tab = tab.read(cx);
-    let Some(path) = tab.path() else { return };
-    let marker = Marker { path, selected: tab.selected() };
+    let Some(path) = tab.read(cx).path() else { return };
     let markers = cx.global::<AppState>().markers.clone();
-    markers.update(cx, |markers, cx| markers.set(action.letter, marker, cx));
+    markers.update(cx, |markers, cx| markers.set(action.letter, path, cx));
 }
 
 fn go_to_marker(action: &GoToMarker, cx: &mut App) {
@@ -53,8 +51,9 @@ fn go_to_marker(action: &GoToMarker, cx: &mut App) {
 /// Navigates the current tab to the marker saved under `letter`, if any.
 pub fn navigate_to_marker(letter: char, cx: &mut App) {
     let markers = cx.global::<AppState>().markers.read(cx);
-    let Some(marker) = markers.get(letter).cloned() else {
+    let Some(path) = markers.get(letter).cloned() else {
         return;
     };
-    cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(marker.path, marker.selected, cx));
+    // The selection is the one the tab remembers for the folder
+    cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(path, None, cx));
 }

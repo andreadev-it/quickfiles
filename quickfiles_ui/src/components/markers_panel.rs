@@ -31,7 +31,7 @@ impl Render for MarkersPanel {
             self.input_state.read(cx).pending_operator(),
             Some(Operator::GoToMarker | Operator::DeleteMarker)
         );
-        let rows = self.markers.read(cx).iter().map(|(letter, marker)| {
+        let rows = self.markers.read(cx).iter().map(|(letter, path)| {
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
                 .id(("marker", letter as u64))
@@ -48,7 +48,8 @@ impl Render for MarkersPanel {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis_start()
-                        .child(marker.path.file_name().unwrap().to_string_lossy().to_string())
+                        // A path without a last component ("/") is shown whole
+                        .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
                 )
                 .child(
                     div()
