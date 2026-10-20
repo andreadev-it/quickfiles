@@ -8,6 +8,7 @@ pub struct AppState {
     pub curtab: Entity<Uuid>,
     pub markers: Entity<Markers>,
     pub sidebar_visible: Entity<bool>,
+    pub relative_numbers: Entity<bool>,
 }
 
 impl Global for AppState {}
@@ -22,6 +23,7 @@ impl AppState {
             curtab: cx.new(|_| id),
             markers: cx.new(|_| Markers::default()),
             sidebar_visible: cx.new(|_| true),
+            relative_numbers: cx.new(|_| false),
         }
     }
     
@@ -69,6 +71,13 @@ impl AppState {
     pub fn toggle_sidebar(&self, cx: &mut App) {
         self.sidebar_visible.update(cx, |visible, cx| {
             *visible = !*visible;
+            cx.notify();
+        })
+    }
+
+    pub fn toggle_relative_numbers(&self, cx: &mut App) {
+        self.relative_numbers.update(cx, |enabled, cx| {
+            *enabled = !*enabled;
             cx.notify();
         })
     }

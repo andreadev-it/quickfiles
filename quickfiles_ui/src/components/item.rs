@@ -1,4 +1,4 @@
-use gpui::{Div, ElementId, FontWeight, ParentElement, Stateful, Styled, div, prelude::* };
+use gpui::{Div, ElementId, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
 use crate::{colors::{self, BACKGROUND_ACTIVE}, structs::{ItemType, QuickItem}};
 
 #[derive(IntoElement)]
@@ -7,6 +7,8 @@ pub struct Item {
     div: Stateful<Div>,
     is_current: bool,
     is_selected: bool,
+    /// Number shown before the name, and the digits to reserve for it
+    line_number: Option<(usize, usize)>,
 }
 
 impl Item {
@@ -17,6 +19,13 @@ impl Item {
 
     pub fn is_selected(mut self) -> Self {
         self.is_selected = true;
+        self
+    }
+
+    /// Shows `number` before the name, right aligned in a space wide `digits` characters
+    /// so that the names of all the rows line up.
+    pub fn line_number(mut self, number: usize, digits: usize) -> Self {
+        self.line_number = Some((number, digits));
         self
     }
 }
@@ -44,6 +53,20 @@ impl RenderOnce for Item {
             )
             .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
             .px_2()
+            .w_full()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .when_some(self.line_number, |d, (number, digits)| d.child(
+                div()
+                    .flex_none()
+                    // An approximation of the width of a digit
+                    .w(rems(0.6 * digits as f32))
+                    .text_right()
+                    .text_color(colors::TEXT_MUTED)
+                    .font_weight(FontWeight::NORMAL)
+                    .child(number.to_string())
+            ))
             .child(self.entry.file_name().into_owned())
     }
 }
@@ -53,6 +76,7 @@ pub fn item(id: impl Into<ElementId>, entry: QuickItem) -> Item {
         entry,
         div: div().id(id),
         is_current: false,
-        is_selected: false
+        is_selected: false,
+        line_number: None,
     }
 }

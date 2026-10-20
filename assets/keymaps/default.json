@@ -11,6 +11,7 @@
     "Global": {
         "ctrl-t": "quickfiles::AddTab",
         "ctrl-b": "quickfiles::ToggleSidebar",
+        "ctrl-n": "quickfiles::ToggleRelativeNumbers",
         "t n": "quickfiles::AddTab",
         "t c": "quickfiles::CloseTab",
         "ctrl-w": "quickfiles::CloseTab",

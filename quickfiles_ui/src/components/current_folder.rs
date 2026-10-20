@@ -351,6 +351,7 @@ impl Render for CurrentFolder {
             .child(
                 item_list("cur_files", self.items.clone())
                     .current(self.current)
+                    .relative_numbers(*cx.global::<AppState>().relative_numbers.read(cx))
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
                         move |evt, _, cx| {
@@ -386,6 +387,9 @@ pub fn current_folder_view(cx: &mut App) -> Entity<CurrentFolder> {
         cx.observe(&cur_tab_id, |this: &mut CurrentFolder, _, cx| {
             this.watch_cur_tab(cx);
         }).detach();
+
+        let relative_numbers = cx.global::<AppState>().relative_numbers.clone();
+        cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
 
         view
     })

@@ -20,6 +20,10 @@ pub const TEXT: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 0.8, a: 1.0
 };
 
+pub const TEXT_MUTED: Hsla = Hsla {
+    h: 0.0, s: 0.0, l: 0.5, a: 1.0
+};
+
 pub const TEXT_HIGHLIGHTED: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 1.0, a: 1.0
 };

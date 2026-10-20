@@ -17,6 +17,7 @@ pub struct ItemList {
     id: ElementId,
     items: Entity<Vec<QuickItem>>,
     current: Option<usize>,
+    relative_numbers: bool,
     scroll_handle: Option<UniformListScrollHandle>,
     on_item_clicked: Option<ItemClickedEvHandler>
 }
@@ -24,6 +25,13 @@ pub struct ItemList {
 impl ItemList {
     pub fn current(mut self, idx: Option<usize>) -> Self {
         self.current = idx;
+        self
+    }
+
+    /// Shows before each row its distance from the current one, vim style;
+    /// the current row shows its own number.
+    pub fn relative_numbers(mut self, enabled: bool) -> Self {
+        self.relative_numbers = enabled;
         self
     }
 
@@ -47,6 +55,9 @@ impl RenderOnce for ItemList {
         let current = self.current;
         let on_click = self.on_item_clicked;
         let scroll_handle = self.scroll_handle;
+        // Relative numbers need a current row to count from
+        let number_origin = current.filter(|_| self.relative_numbers);
+        let digits = item_count.to_string().len();
 
         uniform_list(
             self.id,
@@ -59,6 +70,10 @@ impl RenderOnce for ItemList {
 
                     item(idx, entry)
                         .when(Some(idx) == current, |i| i.is_current())
+                        .when_some(number_origin, |i, origin| {
+                            let number = if idx == origin { idx + 1 } else { idx.abs_diff(origin) };
+                            i.line_number(number, digits)
+                        })
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             move |_, win, app| {
@@ -112,6 +127,7 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         id: id.into(),
         items,
         current: None,
+        relative_numbers: false,
         scroll_handle: None,
         on_item_clicked: None,
     }
