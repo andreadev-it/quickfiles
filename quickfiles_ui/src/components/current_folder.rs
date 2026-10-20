@@ -8,7 +8,7 @@ use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection]);
 
 /// Opens the selected item, file or folder, with `with` (an application name
 /// or command) or, when missing, with the system's default application.
@@ -17,6 +17,24 @@ actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, Scroll
 pub struct Open {
     #[serde(default)]
     pub with: Option<String>,
+}
+
+/// Which items of the folder `SelectAll` selects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SelectionKind {
+    #[default]
+    All,
+    Files,
+    Folders,
+}
+
+/// Replaces the selection with the items of the folder of the given `kind`.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = current_folder)]
+pub struct SelectAll {
+    #[serde(default)]
+    pub kind: SelectionKind,
 }
 
 /// Declares actions taking a `count`, how many times to move (1 when omitted).
@@ -47,6 +65,8 @@ counted_actions!(
     JumpBack,
     /// Goes forward `count` entries in the jump list
     JumpForward,
+    /// Toggles the selection of `count` items from the current one, then moves past them
+    ToggleSelection,
 );
 
 pub const KEY_CONTEXT: &str = "CurrentFolder";
@@ -95,6 +115,10 @@ impl CurrentFolder {
         self.tab_sub = Some(cx.subscribe(&tab, |this: &mut CurrentFolder, tab, evt, cx| {
             match evt {
                 TabEvent::PathChanged => {
+                    let keep_selection = cx.global::<AppState>().config.read(cx).selection.keep_across_folders;
+                    if !keep_selection {
+                        tab.update(cx, |tab, cx| tab.clear_selection(cx));
+                    }
                     this.update_path_cache(cx);
                     let path_opt = tab.read(cx).path();
                     this.on_path_changed(path_opt, cx);
@@ -284,6 +308,41 @@ impl CurrentFolder {
         }
     }
 
+    fn toggle_selection(&mut self, action: &ToggleSelection, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(tab), Some(idx)) = (self.tab.clone(), self.current) else { return };
+        let items = self.items.read(cx);
+        let paths: Vec<PathBuf> = items.iter().skip(idx).take(action.count).map(|item| item.path.clone()).collect();
+        let last = items.len().saturating_sub(1);
+        tab.update(cx, |tab, cx| {
+            for path in paths {
+                tab.toggle_in_selection(path, cx);
+            }
+        });
+        self.select_index(idx.saturating_add(action.count).min(last), cx);
+    }
+
+    fn select_all(&mut self, action: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab.clone() else { return };
+        let paths = self.items.read(cx)
+            .iter()
+            .filter(|item| match action.kind {
+                SelectionKind::All => true,
+                SelectionKind::Files => !item.is_dir(),
+                SelectionKind::Folders => item.is_dir(),
+            })
+            .map(|item| item.path.clone())
+            .collect();
+        tab.update(cx, |tab, cx| tab.replace_selection(paths, cx));
+        cx.notify();
+    }
+
+    fn clear_selection(&mut self, _: &ClearSelection, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.clear_selection(cx));
+        }
+        cx.notify();
+    }
+
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
@@ -317,6 +376,7 @@ impl Focusable for CurrentFolder {
 impl Render for CurrentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
+        let selection = self.tab.as_ref().map(|tab| tab.read(cx).selection().clone()).unwrap_or_default();
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -331,6 +391,9 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::jump_back))
             .on_action(cx.listener(Self::jump_forward))
+            .on_action(cx.listener(Self::toggle_selection))
+            .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::clear_selection))
             .flex()
             .flex_col()
             .flex_grow(2.0)
@@ -351,6 +414,7 @@ impl Render for CurrentFolder {
             .child(
                 item_list("cur_files", self.items.clone())
                     .current(self.current)
+                    .selection(selection)
                     .relative_numbers(*cx.global::<AppState>().relative_numbers.read(cx))
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(

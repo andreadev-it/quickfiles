@@ -4,6 +4,7 @@ use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use crate::features::files::load_dir;
+use crate::features::tabs::TabExtension;
 use crate::structs::QuickItem;
 
 /// What the preview shows for the selected item.
@@ -75,14 +76,18 @@ impl Render for Preview {
                     .bg(colors::BACKGROUND_MARK)
                     .child(error.clone())
             ),
-            PreviewContent::Folder { items, .. } => panel
-                .when(items.read(cx).is_empty(), |el| el.child(
+            PreviewContent::Folder { items, .. } => {
+                let selection = cx.get_cur_tab().read(cx).selection().clone();
+                
+                panel.when(items.read(cx).is_empty(), |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("This folder is empty")
                 ))
                 .child(
                     item_list("preview_files", items.clone())
+                        .selection(selection)
                         .track_scroll(&self.scroll_handle)
-                ),
+                )
+            }
         }
     }
 }

@@ -28,6 +28,7 @@ pub struct Config {
     pub relative_numbers: bool,
     pub sidebar: SidebarConfig,
     pub markers: MarkersConfig,
+    pub selection: SelectionConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,6 +45,15 @@ pub struct MarkersConfig {
     pub always_show_hints: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SelectionConfig {
+    /// Keep the selected items when leaving their folder, so that items of
+    /// different folders can be selected together. When false, leaving a
+    /// folder clears the selection.
+    pub keep_across_folders: bool,
+}
+
 impl Default for Config {
     fn default() -> Self {
         
@@ -55,6 +65,7 @@ impl Default for Config {
             relative_numbers: false,
             sidebar: SidebarConfig::default(),
             markers: MarkersConfig::default(),
+            selection: SelectionConfig::default(),
         }
     }
 }

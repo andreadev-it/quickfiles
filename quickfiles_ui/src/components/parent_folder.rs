@@ -77,7 +77,9 @@ impl ParentFolder {
 }
 
 impl Render for ParentFolder {
-    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selection = cx.get_cur_tab().read(cx).selection().clone();
+        
         div()
             .flex()
             .flex_col()
@@ -85,6 +87,7 @@ impl Render for ParentFolder {
             .child(
                 item_list("parent_files", self.items.clone())
                     .current(self.current)
+                    .selection(selection)
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
                         |evt, _, cx| {

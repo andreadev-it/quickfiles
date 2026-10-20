@@ -50,8 +50,10 @@ impl RenderOnce for Item {
                 self.is_selected, |d| d
                     .text_color(colors::BACKGROUND_ACTIVE)
                     .bg(colors::TEXT)
+                    .hover(|d| d.bg(colors::BACKGROUND_SELECTED_CURRENT))
             )
-            .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
+            .when(self.is_selected && self.is_current, |d| d.bg(colors::BACKGROUND_SELECTED_CURRENT))
+            .when(!self.is_selected, |d| d.hover(|d| d.bg(colors::BACKGROUND_ACTIVE)))
             .px_2()
             .w_full()
             .flex()

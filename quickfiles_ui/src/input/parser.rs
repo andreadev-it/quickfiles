@@ -51,7 +51,8 @@ impl InputState {
     /// Feeds a key, written as in the keymap ("j", "T", "ctrl-o"), and matches
     /// it against the active bindings.
     pub fn feed<'a>(&mut self, key: &str, bindings: &[&'a Binding]) -> Feed<'a> {
-        if key == "escape" {
+        // Escape cancels the pending input; with nothing pending it is a key like the others
+        if key == "escape" && self.is_pending() {
             return self.cancel();
         }
 
@@ -195,6 +196,18 @@ mod tests {
         assert_eq!(feed_all(&mut state, "m escape", &b)[1], Feed::Cancelled);
         assert!(!state.is_pending());
         assert_eq!(feed_all(&mut state, "escape", &b), [Feed::Unhandled]);
+    }
+
+    #[test]
+    fn escape_runs_its_binding_when_nothing_is_pending() {
+        let mut b = bindings();
+        b.push(Binding {
+            keys: vec!["escape".into()],
+            target: Target::Action { name: "ClearSelection".to_string(), args: None },
+        });
+        let mut state = InputState::default();
+        assert_eq!(feed_all(&mut state, "escape", &b), [Feed::Action { name: "ClearSelection", args: None, count: None }]);
+        assert_eq!(feed_all(&mut state, "g escape", &b)[1], Feed::Cancelled);
     }
 
     #[test]

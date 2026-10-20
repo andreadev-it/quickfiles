@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use gpui::{Context, EventEmitter};
 use uuid::Uuid;
 use crate::structs::history::{PathCacheEntry, History};
@@ -14,6 +15,9 @@ pub struct TabData {
     pub path: Option<PathBuf>,
     /// File name of the selected item inside `path`
     pub selected: Option<String>,
+    /// Items selected for an operation (cut, delete...), by full path.
+    /// Not to be saved with the tab: it only lasts while working.
+    selection: BTreeSet<PathBuf>,
     history: History,
 }
 
@@ -29,6 +33,7 @@ impl TabData {
             id: Uuid::new_v4(), 
             path,
             selected: None,
+            selection: BTreeSet::new(),
             history
         }
     }
@@ -108,6 +113,34 @@ impl TabData {
         self.selected = file_name;
         cx.emit(TabEvent::SelectionChanged);
         cx.notify();
+    }
+
+    pub fn selection(&self) -> &BTreeSet<PathBuf> {
+        &self.selection
+    }
+
+    pub fn is_in_selection(&self, path: &Path) -> bool {
+        self.selection.contains(path)
+    }
+
+    /// Adds `path` to the selection, or removes it if already there.
+    pub fn toggle_in_selection(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !self.selection.remove(&path) {
+            self.selection.insert(path);
+        }
+        cx.notify();
+    }
+
+    pub fn replace_selection(&mut self, paths: BTreeSet<PathBuf>, cx: &mut Context<Self>) {
+        self.selection = paths;
+        cx.notify();
+    }
+
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.selection.is_empty() {
+            self.selection.clear();
+            cx.notify();
+        }
     }
 
     pub fn get_name(&self) -> String {

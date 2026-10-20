@@ -35,6 +35,11 @@
         "ctrl-u": "current_folder::ScrollHalfPageUp",
         "m": "operator::SetMarker",
         "'": "operator::GoToMarker",
-        "\"": "operator::DeleteMarker"
+        "\"": "operator::DeleteMarker",
+        "space": "current_folder::ToggleSelection",
+        "ctrl-a": ["current_folder::SelectAll", { "kind": "all" }],
+        "ctrl-shift-a": ["current_folder::SelectAll", { "kind": "files" }],
+        "ctrl-A": ["current_folder::SelectAll", { "kind": "folders" }],
+        "escape": "current_folder::ClearSelection"
     }
 }
