@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use gpui::{App, Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*, px};
+use gpui::{App, Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use crate::structs::{AppState, QuickItem, TabData, TabEvent};
 use crate::features::files::load_dir;

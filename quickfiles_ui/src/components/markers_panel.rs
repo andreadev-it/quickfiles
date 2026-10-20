@@ -1,4 +1,4 @@
-use gpui::{Entity, FontWeight, InteractiveElement, MouseButton, ParentElement, Render, Styled, div};
+use gpui::{Entity, InteractiveElement, MouseButton, ParentElement, Render, Styled, div};
 
 use quickfiles_core::config::Config;
 use crate::colors;
