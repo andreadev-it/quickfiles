@@ -376,7 +376,8 @@ impl Focusable for CurrentFolder {
 impl Render for CurrentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
-        let selection = self.tab.as_ref().map(|tab| tab.read(cx).selection().clone()).unwrap_or_default();
+        let selection = cx.get_cur_tab().read(cx).selection().clone();
+        
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
