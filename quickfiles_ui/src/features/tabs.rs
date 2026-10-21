@@ -18,21 +18,21 @@ pub struct NavigateTo {
 }
 
 pub trait TabExtension {
-    fn add_tab(&mut self, path: Option<PathBuf>) -> Entity<TabData>;
-    fn change_cur_path(&mut self, path: Option<PathBuf>);
+    fn add_tab(&mut self, path: PathBuf) -> Entity<TabData>;
+    fn change_cur_path(&mut self, path: PathBuf);
     fn get_cur_tab(&self) -> Entity<TabData>;
     fn set_cur_tab(&mut self, tab_id: &Uuid);
     // fn get_tab_list(&self) -> Vec<Entity<TabData>>;
 }
 
 impl TabExtension for App {
-    fn add_tab(&mut self, path: Option<PathBuf>) -> Entity<TabData> {
+    fn add_tab(&mut self, path: PathBuf) -> Entity<TabData> {
         self.update_global::<AppState, _>(|state, cx| {
             state.add_tab(path, cx)
         })
     }
 
-    fn change_cur_path(&mut self, path: Option<PathBuf>) {
+    fn change_cur_path(&mut self, path: PathBuf) {
         self.update_global::<AppState, _>(|state, cx| {
             state.cur_tab(cx).update(cx, |tab, cx| tab.navigate_to(path, cx))
         })
@@ -108,9 +108,8 @@ pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Contex
 
 pub fn navigate_to(_: &mut AppRoot, action: &NavigateTo, _win: &mut Window, cx: &mut Context<AppRoot>) {
     let tab = cx.get_cur_tab();
-    let current = tab.read(cx).path().unwrap_or_default();
-    let path = current.join(expand_home(&action.path));
-    tab.update(cx, |tab, cx| tab.navigate_to(Some(path), cx));
+    let path = tab.read(cx).path().join(expand_home(&action.path));
+    tab.update(cx, |tab, cx| tab.navigate_to(path, cx));
 }
 
 /// Closes the current tab (see `AppState::remove_tab`).

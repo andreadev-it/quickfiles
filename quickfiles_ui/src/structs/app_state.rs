@@ -20,9 +20,9 @@ pub struct AppState {
 impl Global for AppState {}
 
 impl AppState {
-    /// Sidebar and relative numbers start as set in `config`.
+    /// The first tab opens the start folder; sidebar and relative numbers start as set in `config`.
     pub fn new(config: Config, cx: &mut App) -> Self {
-        let tab = cx.new(|_| TabData::new(None, config.sort));
+        let tab = cx.new(|_| TabData::new(config.start_folder(), config.sort));
         let id = tab.read(cx).id;
         
         Self {
@@ -45,7 +45,7 @@ impl AppState {
             .clone()
     }
     
-    pub fn add_tab(&mut self, path: Option<PathBuf>, cx: &mut App) -> Entity<TabData> {
+    pub fn add_tab(&mut self, path: PathBuf, cx: &mut App) -> Entity<TabData> {
         let tab = TabData::new(path, self.config.read(cx).sort);
         let new_tab = cx.new(|_| tab);
         self.tabs.push(new_tab.clone());

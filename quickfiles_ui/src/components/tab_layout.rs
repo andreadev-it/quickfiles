@@ -32,28 +32,25 @@ impl Focusable for TabLayout {
 impl Render for TabLayout {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = cx.global::<AppState>();
-        let path_opt = state.cur_tab(cx).read(cx).path();
+        let path = state.cur_tab(cx).read(cx).path();
         
         div()
             .flex()
             .flex_col()
             .flex_grow(1.0)
-            .when_some(path_opt, |el, path| {
-                el
-                    .child(breadcrumbs("crumbs", &path)
-                        .on_crumb_clicked(|evt, _, app| {
-                            app.change_cur_path(Some(evt.path));
-                        })
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_grow(1.0)
-                            .child(self.parent_folder_view.clone())
-                            .child(self.cur_folder_view.clone())
-                            .child(self.preview_view.clone())
-                    )
-            })
+            .child(breadcrumbs("crumbs", &path)
+                .on_crumb_clicked(|evt, _, app| {
+                    app.change_cur_path(evt.path);
+                })
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_grow(1.0)
+                    .child(self.parent_folder_view.clone())
+                    .child(self.cur_folder_view.clone())
+                    .child(self.preview_view.clone())
+            )
     }
 }

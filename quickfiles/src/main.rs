@@ -3,7 +3,6 @@ use quickfiles_ui::features::markers;
 use quickfiles_ui::input;
 use quickfiles_ui::assets::Assets;
 use quickfiles_ui::components::AppRoot;
-use quickfiles_ui::features::tabs::TabExtension;
 use quickfiles_ui::structs::AppState;
 use quickfiles_core::config::Config;
 use gpui_platform::current_platform;
@@ -21,10 +20,8 @@ fn main() {
                 eprintln!("Ignoring the configuration file: {e}");
                 Config::default()
             });
-            let start_folder = config.start_folder();
             let app_state = AppState::new(config, cx);
             cx.set_global(app_state);
-            cx.change_cur_path(start_folder);
 
             let _window = cx.open_window(
                 WindowOptions {

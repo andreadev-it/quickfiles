@@ -15,7 +15,7 @@ pub enum TabEvent {
 
 pub struct TabData {
     pub id: Uuid,
-    pub path: Option<PathBuf>,
+    pub path: PathBuf,
     /// File name of the selected item inside `path`
     pub selected: Option<String>,
     /// Items selected for an operation (cut, delete...), by full path.
@@ -29,11 +29,9 @@ pub struct TabData {
 impl EventEmitter<TabEvent> for TabData {}
 
 impl TabData {
-    pub fn new(path: Option<PathBuf>, sort: SortOrder) -> Self {
+    pub fn new(path: PathBuf, sort: SortOrder) -> Self {
         let mut history = History::default();
-        if let Some(p) = &path {
-            history.push(p.clone());
-        }
+        history.push(path.clone());
         Self {
             id: Uuid::new_v4(), 
             path,
@@ -44,7 +42,7 @@ impl TabData {
         }
     }
     
-    pub fn path(&self) -> Option<PathBuf> {
+    pub fn path(&self) -> PathBuf {
         self.path.clone()
     }
     
@@ -52,25 +50,20 @@ impl TabData {
         self.selected.clone()
     }
 
-    pub fn navigate_to(&mut self, new_path: Option<PathBuf>, cx: &mut Context<Self>) {
-        let coming_from = match (&self.path, &new_path) {
-            (Some(old), Some(new)) => old
-                .strip_prefix(new)
-                .ok()
-                .and_then(|rest| rest.components().next())
-                .map(|comp| comp.as_os_str().to_string_lossy().to_string()),
-            _ => None
-        };
-        if let Some(p) = &new_path {
-            self.history.push(p.clone());
-        }
+    pub fn navigate_to(&mut self, new_path: PathBuf, cx: &mut Context<Self>) {
+        let coming_from = self.path
+            .strip_prefix(&new_path)
+            .ok()
+            .and_then(|rest| rest.components().next())
+            .map(|comp| comp.as_os_str().to_string_lossy().to_string());
+        self.history.push(new_path.clone());
         self.set_path(new_path, coming_from, cx);
     }
 
     /// Navigates to `path` selecting `selected`, or the remembered selection when `None`.
     pub fn navigate_to_item(&mut self, path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
         self.history.push(path.clone());
-        self.set_path(Some(path), selected, cx);
+        self.set_path(path, selected, cx);
     }
 
     /// Goes back `count` entries in the jump list (as far as possible),
@@ -78,7 +71,7 @@ impl TabData {
     pub fn jump_back(&mut self, count: usize, cx: &mut Context<Self>) {
         let target = (0..count).map_while(|_| self.history.back()).last();
         if let Some(path) = target {
-            self.set_path(Some(path), None, cx);
+            self.set_path(path, None, cx);
         }
     }
 
@@ -87,7 +80,7 @@ impl TabData {
     pub fn jump_forward(&mut self, count: usize, cx: &mut Context<Self>) {
         let target = (0..count).map_while(|_| self.history.forward()).last();
         if let Some(path) = target {
-            self.set_path(Some(path), None, cx);
+            self.set_path(path, None, cx);
         }
     }
 
@@ -101,11 +94,9 @@ impl TabData {
 
     /// Sets the path and emits a single `PathChanged`. The selection is the given
     /// one or, when missing, the one remembered for the new path.
-    fn set_path(&mut self, new_path: Option<PathBuf>, selected: Option<String>, cx: &mut Context<Self>) {
+    fn set_path(&mut self, new_path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
         self.selected = selected.or_else(|| {
-            new_path.as_ref()
-                .and_then(|p| self.history.path_cache_entry(p))
-                .and_then(|entry| entry.selected.clone())
+            self.history.path_cache_entry(&new_path).and_then(|entry| entry.selected.clone())
         });
         self.path = new_path;
         cx.emit(TabEvent::PathChanged);
@@ -175,13 +166,10 @@ impl TabData {
     }
 
     pub fn get_name(&self) -> String {
-        self.path().map(
-            |p| p.file_name()
-                .map(
-                    |name| name.to_str()
-                        .unwrap_or("?")
-                        .to_string()
-                ).unwrap_or("/".to_string())
-        ).unwrap_or("New Tab".to_string())
+        // A root has no name: it is shown whole ("/", "C:\\")
+        self.path.file_name()
+            .unwrap_or(self.path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
     }
 }

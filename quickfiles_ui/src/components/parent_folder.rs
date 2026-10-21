@@ -40,23 +40,24 @@ impl ParentFolder {
     fn on_tab_event(&mut self, tab: Entity<TabData>, evt: &TabEvent, cx: &mut Context<Self>) {
         match evt {
             TabEvent::PathChanged => {
-                let path_opt = tab.read(cx).path();
-                self.on_path_changed(path_opt, cx);
+                let path = tab.read(cx).path();
+                self.on_path_changed(path, cx);
             },
             TabEvent::SortChanged => self.on_sort_changed(cx),
             TabEvent::SelectionChanged => {}
         }
     }
 
-    pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
-        let parent = path_opt.as_ref().and_then(|path| path.parent()).map(|p| p.to_path_buf());
+    pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        // A root has no parent: the panel stays empty
+        let parent = path.parent().map(|p| p.to_path_buf());
         // Errors are not shown here: the parent is just a preview
         // and the current folder already reports them.
         let mut items = parent.as_ref()
             .and_then(|parent| load_dir(parent).ok())
             .unwrap_or_default();
         sort_items(&mut items, &self.tab.read(cx).sort());
-        self.current = current_position(&items, path_opt.as_deref());
+        self.current = current_position(&items, &path);
         self.items = cx.new(|_| items);
 
         // The path cache entry of the parent folder may be saved by CurrentFolder while
@@ -75,7 +76,7 @@ impl ParentFolder {
             (tab.sort(), tab.path())
         };
         self.items.update(cx, |items, _| sort_items(items, &order));
-        self.current = current_position(self.items.read(cx), path.as_deref());
+        self.current = current_position(self.items.read(cx), &path);
         if let Some(idx) = self.current {
             self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
         }
@@ -113,7 +114,7 @@ impl Render for ParentFolder {
                         |evt, _, cx| {
                             if evt.item.is_dir() {
                                 let tab = cx.get_cur_tab();
-                                tab.update(cx, |tab, cx| tab.navigate_to(Some(evt.item.path), cx))
+                                tab.update(cx, |tab, cx| tab.navigate_to(evt.item.path, cx))
                             }
                         })
             )
@@ -121,8 +122,8 @@ impl Render for ParentFolder {
 }
 
 /// Position of the folder `path` among the items of its parent.
-fn current_position(items: &[QuickItem], path: Option<&Path>) -> Option<usize> {
-    let name = path?.file_name()?.to_string_lossy();
+fn current_position(items: &[QuickItem], path: &Path) -> Option<usize> {
+    let name = path.file_name()?.to_string_lossy();
     items.iter().position(|item| item.file_name() == name)
 }
 

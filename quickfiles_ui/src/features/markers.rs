@@ -40,7 +40,7 @@ fn delete_marker(action: &DeleteMarker, cx: &mut App) {
 
 fn set_marker(action: &SetMarker, cx: &mut App) {
     let tab = cx.get_cur_tab();
-    let Some(path) = tab.read(cx).path() else { return };
+    let path = tab.read(cx).path();
     let markers = cx.global::<AppState>().markers.clone();
     markers.update(cx, |markers, cx| markers.set(action.letter, path, cx));
 }
