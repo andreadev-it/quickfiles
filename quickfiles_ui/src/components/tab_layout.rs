@@ -28,6 +28,10 @@ impl TabLayout {
         }
     }
 
+    pub fn cur_folder_view(&self) -> &Entity<CurrentFolder> {
+        &self.cur_folder_view
+    }
+
     fn show_cur_tab(&mut self, cx: &mut Context<Self>) {
         let tab = cx.get_cur_tab();
         self.cur_folder_view.update(cx, |view, cx| view.set_tab(tab.clone(), cx));

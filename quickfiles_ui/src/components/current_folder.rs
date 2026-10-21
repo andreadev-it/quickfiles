@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::colors;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{AppState, Folder, FolderContent, FolderEvent, PathCacheEntry, TabData, TabEvent, load_folder, reload_folder};
+use crate::structs::{AppState, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
@@ -83,12 +83,14 @@ pub const KEY_CONTEXT: &str = "CurrentFolder";
 pub struct SelectedItemChanged(pub Option<QuickItem>);
 
 pub struct CurrentFolder {
-    folder: Entity<Folder>,
-    folder_sub: Subscription,
+    // While the tab's next folder loads, the previous one may still be shown
+    folder: ShownFolder,
     items: Entity<Vec<QuickItem>>,
     current: Option<usize>,
     tab: Entity<TabData>,
     tab_sub: Subscription,
+    // The selection of the tab changes without events: redraw on its notifications
+    tab_observer: Subscription,
     scroll_handle: UniformListScrollHandle,
     /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
@@ -102,18 +104,17 @@ impl CurrentFolder {
         cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
 
         let path = tab.read(cx).path();
-        let folder = load_folder(path.clone(), cx);
         let mut view = Self {
-            folder_sub: cx.subscribe(&folder, Self::on_folder_event),
-            folder,
+            folder: ShownFolder::default(),
             items: cx.new(|_| vec![]),
             current: None,
             tab_sub: cx.subscribe(&tab, Self::on_tab_event),
+            tab_observer: cx.observe(&tab, |_, _, cx| cx.notify()),
             tab,
             scroll_handle: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle()
         };
-        view.rebuild_items(cx);
+        view.on_path_changed(path, cx);
         view
     }
 
@@ -122,6 +123,7 @@ impl CurrentFolder {
         self.update_path_cache(cx);
         self.tab = tab;
         self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
+        self.tab_observer = cx.observe(&self.tab, |_, _, cx| cx.notify());
         self.on_path_changed(self.tab.read(cx).path(), cx);
     }
 
@@ -142,24 +144,28 @@ impl CurrentFolder {
     }
 
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.folder = load_folder(path, cx);
-        self.folder_sub = cx.subscribe(&self.folder, Self::on_folder_event);
-        self.rebuild_items(cx);
+        ShownFolder::show(self, Some(path), cx);
     }
 
-    fn on_folder_event(&mut self, folder: Entity<Folder>, event: &FolderEvent, cx: &mut Context<Self>) {
-        if let FolderEvent::Loaded = event {
-            // sync_selection then scrolls only if the selected item is not visible
-            let offset = self.tab.read(cx).path_cache_entry(folder.read(cx).path())
-                .map(|entry| entry.scroll_offset)
-                .unwrap_or_default();
-            set_scroll_offset(&self.scroll_handle, offset);
-        }
-        self.rebuild_items(cx);
+    /// Whether the shown folder is the tab's one: while the previous folder is
+    /// still shown, its selection must not be written to the tab.
+    fn shows_tab_folder(&self, cx: &App) -> bool {
+        self.folder.folder().is_some_and(|folder| folder.read(cx).path() == self.tab.read(cx).path())
+    }
+
+    fn restore_scroll(&self, cx: &App) {
+        let Some(folder) = self.folder.folder() else { return };
+        // sync_selection then scrolls only if the selected item is not visible
+        let offset = self.tab.read(cx).path_cache_entry(folder.read(cx).path())
+            .map(|entry| entry.scroll_offset)
+            .unwrap_or_default();
+        set_scroll_offset(&self.scroll_handle, offset);
     }
 
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
-        let mut items = self.folder.read(cx).items().to_vec();
+        let mut items = self.folder.folder()
+            .map(|folder| folder.read(cx).items().to_vec())
+            .unwrap_or_default();
         sort_items(&mut items, &self.tab.read(cx).sort());
         self.items.update(cx, |current, _| *current = items);
         self.sync_selection(cx);
@@ -168,11 +174,12 @@ impl CurrentFolder {
 
     /// Saves selection and scroll of the loaded folder in the tab's path cache.
     fn update_path_cache(&self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.folder().map(|folder| folder.read(cx)) else { return };
         // Nothing shown yet: the entry remembered from the last visit stays
-        if let FolderContent::Loading = self.folder.read(cx).content() {
+        if let FolderContent::Loading = folder.content() {
             return;
         }
-        let path = self.folder.read(cx).path().to_path_buf();
+        let path = folder.path().to_path_buf();
         let entry = PathCacheEntry {
             selected: self.current
                 .and_then(|idx| self.items.read(cx).get(idx))
@@ -198,8 +205,11 @@ impl CurrentFolder {
     /// Looks up the tab's selected item in the loaded items. If it is missing,
     /// falls back to the first item and writes it back to the tab.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.shows_tab_folder(cx) {
+            return;
+        }
         // Without items the fallback would replace the selection the tab remembers
-        if let FolderContent::Loading = self.folder.read(cx).content() {
+        if self.folder.folder().is_some_and(|folder| matches!(folder.read(cx).content(), FolderContent::Loading)) {
             self.current = None;
             self.emit_selected_item(cx);
             return;
@@ -227,6 +237,9 @@ impl CurrentFolder {
     }
 
     fn select_index(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if !self.shows_tab_folder(cx) {
+            return;
+        }
         let Some(name) = self.items.read(cx).get(idx).map(|item| item.file_name().into_owned()) else {
             return;
         };
@@ -358,7 +371,9 @@ impl CurrentFolder {
     /// Reads the current folder again from disk, keeping selection and scroll.
     fn refresh_folder(&mut self, _: &RefreshFolder, _: &mut Window, cx: &mut Context<Self>) {
         self.update_path_cache(cx);
-        reload_folder(&self.folder, cx);
+        if let Some(folder) = self.folder.folder() {
+            reload_folder(folder, cx);
+        }
     }
 
     /// Navigates into the selected folder, or opens the selected file
@@ -378,8 +393,39 @@ impl CurrentFolder {
         }
     }
 
+    /// The number of items of the shown folder, once it is loaded.
+    pub fn item_count(&self, cx: &App) -> Option<usize> {
+        match self.folder.folder()?.read(cx).content() {
+            FolderContent::Loaded(items) => Some(items.len()),
+            FolderContent::Loading | FolderContent::Failed(_) => None,
+        }
+    }
+
+    pub fn selection_count(&self, cx: &App) -> usize {
+        self.tab.read(cx).selection().len()
+    }
+
     pub fn selected_item(&self, cx: &App) -> Option<QuickItem> {
         self.current.and_then(|idx| self.items.read(cx).get(idx).cloned())
+    }
+}
+
+impl FolderPanel for CurrentFolder {
+    fn shown_folder(&mut self) -> &mut ShownFolder {
+        &mut self.folder
+    }
+
+    fn on_shown_folder_event(&mut self, event: ShownFolderEvent, cx: &mut Context<Self>) {
+        let content_arrived = match event {
+            ShownFolderEvent::Replaced => self.folder.folder()
+                .is_some_and(|folder| !matches!(folder.read(cx).content(), FolderContent::Loading)),
+            ShownFolderEvent::Folder(FolderEvent::Loaded) => true,
+            ShownFolderEvent::Folder(FolderEvent::Changed) => false,
+        };
+        if content_arrived {
+            self.restore_scroll(cx);
+        }
+        self.rebuild_items(cx);
     }
 }
 
@@ -394,10 +440,10 @@ impl Render for CurrentFolder {
         let view = cx.entity();
         let selection = self.tab.read(cx).selection().clone();
         let tab = self.tab.clone();
-        let folder = self.folder.read(cx);
+        let folder = self.folder.folder().map(|folder| folder.read(cx));
         // While loading the folder is neither empty nor failed
-        let is_empty = matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty());
-        let error = folder.error().map(|e| e.to_string());
+        let is_empty = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty()));
+        let error = folder.and_then(|folder| folder.error()).map(|e| e.to_string());
 
         div()
             .key_context(KEY_CONTEXT)

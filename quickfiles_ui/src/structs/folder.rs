@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-use gpui::{App, AppContext, Context, Entity, EventEmitter};
+use std::time::Duration;
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use quickfiles_core::files::{LoadDirError, QuickItem};
 use crate::daemon::{self, ListDirResult};
 
@@ -11,6 +12,7 @@ pub enum FolderContent {
     Failed(LoadDirError),
 }
 
+#[derive(Clone, Copy)]
 pub enum FolderEvent {
     /// The first content arrived: the panels can restore the selection and scroll they remember
     Loaded,
@@ -86,4 +88,82 @@ fn request_content(folder: &Entity<Folder>, cx: &mut App) {
         // The folder is gone if no panel shows it anymore
         let _ = folder.update(cx, |folder, cx| folder.set_content(result, cx));
     }, cx);
+}
+
+
+// While the next folder loads, the previous one stays shown at most this long:
+// about two frames, enough for a local answer and too short to look stuck
+const MAX_STALE_TIME: Duration = Duration::from_millis(32);
+
+pub enum ShownFolderEvent {
+    /// Another folder, or none, is now shown; it may still be loading
+    Replaced,
+    /// The shown folder emitted this event
+    Folder(FolderEvent),
+}
+
+/// A panel showing a folder through a `ShownFolder`.
+pub trait FolderPanel: Sized + 'static {
+    fn shown_folder(&mut self) -> &mut ShownFolder;
+    fn on_shown_folder_event(&mut self, event: ShownFolderEvent, cx: &mut Context<Self>);
+}
+
+/// The folder a panel shows. When it is replaced, the previous one stays shown
+/// until the new one is loaded, for `MAX_STALE_TIME` at most, so that a fast
+/// answer doesn't leave an empty frame.
+#[derive(Default)]
+pub struct ShownFolder {
+    shown: Option<(Entity<Folder>, Subscription)>,
+    incoming: Option<(Entity<Folder>, Subscription, Task<()>)>,
+}
+
+impl ShownFolder {
+    pub fn folder(&self) -> Option<&Entity<Folder>> {
+        self.shown.as_ref().map(|(folder, _)| folder)
+    }
+
+    /// Shows the folder at `path` in `panel`, or none at once.
+    pub fn show<T: FolderPanel>(panel: &mut T, path: Option<PathBuf>, cx: &mut Context<T>) {
+        let this = panel.shown_folder();
+        let Some(path) = path else {
+            this.incoming = None;
+            if this.shown.take().is_some() {
+                panel.on_shown_folder_event(ShownFolderEvent::Replaced, cx);
+            }
+            return;
+        };
+        if this.folder().is_some_and(|folder| folder.read(cx).path() == path) {
+            this.incoming = None;
+            return;
+        }
+        if this.incoming.as_ref().is_some_and(|(folder, _, _)| folder.read(cx).path() == path) {
+            return;
+        }
+
+        let folder = load_folder(path, cx);
+        let subscription = cx.subscribe(&folder, Self::on_folder_event::<T>);
+        let deadline = cx.spawn(async move |panel, cx| {
+            cx.background_executor().timer(MAX_STALE_TIME).await;
+            let _ = panel.update(cx, Self::show_incoming);
+        });
+        // Replacing an incoming folder drops it with its deadline
+        panel.shown_folder().incoming = Some((folder, subscription, deadline));
+    }
+
+    fn on_folder_event<T: FolderPanel>(panel: &mut T, folder: Entity<Folder>, event: &FolderEvent, cx: &mut Context<T>) {
+        let is_incoming = panel.shown_folder().incoming.as_ref().is_some_and(|(incoming, _, _)| *incoming == folder);
+        if is_incoming {
+            Self::show_incoming(panel, cx);
+        } else {
+            panel.on_shown_folder_event(ShownFolderEvent::Folder(*event), cx);
+        }
+    }
+
+    fn show_incoming<T: FolderPanel>(panel: &mut T, cx: &mut Context<T>) {
+        let this = panel.shown_folder();
+        if let Some((folder, subscription, _)) = this.incoming.take() {
+            this.shown = Some((folder, subscription));
+            panel.on_shown_folder_event(ShownFolderEvent::Replaced, cx);
+        }
+    }
 }

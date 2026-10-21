@@ -7,5 +7,5 @@ mod folder;
 pub use app_state::AppState;
 pub use tab_data::{TabData, TabEvent};
 pub use history::PathCacheEntry;
-pub use folder::{Folder, FolderContent, FolderEvent, load_folder, reload_folder};
+pub use folder::{Folder, FolderContent, FolderEvent, FolderPanel, ShownFolder, ShownFolderEvent, load_folder, reload_folder};
 pub use marker::{Markers, is_marker_letter};

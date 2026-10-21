@@ -23,10 +23,12 @@ impl AppRoot {
         // The list of tabs is not an entity: it changes through update_global
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
 
+        let tablayout_view = cx.new(TabLayout::new);
+        let cur_folder_view = tablayout_view.read(cx).cur_folder_view().clone();
         Self {
             sidebar_view: cx.new(Sidebar::new),
-            tablayout_view: cx.new(TabLayout::new),
-            statusbar_view: cx.new(StatusBar::new),
+            statusbar_view: cx.new(|cx| StatusBar::new(cur_folder_view, cx)),
+            tablayout_view,
         }
     }
 }

@@ -2,11 +2,12 @@ use std::path::Path;
 use gpui::{Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{Folder, FolderEvent, TabData, TabEvent, load_folder};
+use crate::structs::{FolderContent, FolderEvent, FolderPanel, ShownFolder, ShownFolderEvent, TabData, TabEvent};
 use crate::features::files::sort_items;
 
 pub struct ParentFolder {
-    parent: Option<(Entity<Folder>, Subscription)>,
+    // A root has no parent: the panel stays empty
+    parent: ShownFolder,
     items: Entity<Vec<QuickItem>>,
     current: Option<usize>,
     tab: Entity<TabData>,
@@ -17,7 +18,7 @@ pub struct ParentFolder {
 impl ParentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
-            parent: None,
+            parent: ShownFolder::default(),
             items: cx.new(|_| vec![]),
             current: None,
             tab_sub: cx.subscribe(&tab, Self::on_tab_event),
@@ -43,26 +44,16 @@ impl ParentFolder {
     }
 
     fn on_path_changed(&mut self, cx: &mut Context<Self>) {
-        let path = self.tab.read(cx).path();
-        self.parent = path.parent().map(|parent| {
-            let folder = load_folder(parent.to_path_buf(), cx);
-            let subscription = cx.subscribe(&folder, Self::on_folder_event);
-            (folder, subscription)
-        });
+        let parent = self.tab.read(cx).path().parent().map(|parent| parent.to_path_buf());
+        ShownFolder::show(self, parent, cx);
+        // The parent may be the same, with another current folder in it
         self.rebuild_items(cx);
-    }
-
-    fn on_folder_event(&mut self, _: Entity<Folder>, event: &FolderEvent, cx: &mut Context<Self>) {
-        self.rebuild_items(cx);
-        if let FolderEvent::Loaded = event {
-            self.restore_scroll(cx);
-        }
     }
 
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
         // A failed folder has no items: the errors are reported by the current folder
-        let mut items = self.parent.as_ref()
-            .map(|(folder, _)| folder.read(cx).items().to_vec())
+        let mut items = self.parent.folder()
+            .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
         let tab = self.tab.read(cx);
         sort_items(&mut items, &tab.sort());
@@ -77,8 +68,8 @@ impl ParentFolder {
     /// Restores the scroll remembered for the parent folder, then makes sure
     /// the current folder is visible.
     fn restore_scroll(&mut self, cx: &mut Context<Self>) {
-        let offset = self.parent.as_ref()
-            .and_then(|(folder, _)| self.tab.read(cx).path_cache_entry(folder.read(cx).path()))
+        let offset = self.parent.folder()
+            .and_then(|folder| self.tab.read(cx).path_cache_entry(folder.read(cx).path()))
             .map(|entry| entry.scroll_offset)
             .unwrap_or_default();
         set_scroll_offset(&self.scroll_handle, offset);
@@ -86,6 +77,25 @@ impl ParentFolder {
             self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
         }
         cx.notify();
+    }
+}
+
+impl FolderPanel for ParentFolder {
+    fn shown_folder(&mut self) -> &mut ShownFolder {
+        &mut self.parent
+    }
+
+    fn on_shown_folder_event(&mut self, event: ShownFolderEvent, cx: &mut Context<Self>) {
+        self.rebuild_items(cx);
+        let content_arrived = match event {
+            ShownFolderEvent::Replaced => self.parent.folder()
+                .is_some_and(|folder| !matches!(folder.read(cx).content(), FolderContent::Loading)),
+            ShownFolderEvent::Folder(FolderEvent::Loaded) => true,
+            ShownFolderEvent::Folder(FolderEvent::Changed) => false,
+        };
+        if content_arrived {
+            self.restore_scroll(cx);
+        }
     }
 }
 
