@@ -36,7 +36,7 @@ impl Breadcrumbs {
     }
     
     pub fn update_tab_path(path: PathBuf) {
-        println!("Setting path to: {:?}", path);
+        eprintln!("Setting path to: {:?}", path);
     }
     
 }

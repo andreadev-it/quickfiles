@@ -10,7 +10,7 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        println!("Loading asset {}", path);
+        eprintln!("Loading asset {}", path);
         Self::get(path)
             .map(|f| Some(f.data))
             .ok_or_else(|| anyhow!("Could not find asset at path {}", path))
