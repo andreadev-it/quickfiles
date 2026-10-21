@@ -1,12 +1,12 @@
-use std::path::PathBuf;
+use std::path::Path;
 use gpui::{App, Entity, FontWeight, Render, Subscription, UniformListScrollHandle, Window, div, prelude::*, px};
 use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
-use quickfiles_core::files::{QuickItem, load_dir};
+use quickfiles_core::files::QuickItem;
 use crate::features::files::sort_items;
 use crate::features::tabs::TabExtension;
-use crate::structs::{AppState, TabEvent};
+use crate::structs::{AppState, Folder, FolderContent, TabEvent, load_folder};
 
 /// What the preview shows for the selected item.
 enum PreviewContent {
@@ -14,8 +14,14 @@ enum PreviewContent {
     Nothing,
     /// A file: its preview is not implemented yet
     File,
-    Folder { path: PathBuf, items: Entity<Vec<QuickItem>> },
-    UnreadableFolder { path: PathBuf, error: String },
+    Folder {
+        folder: Entity<Folder>,
+        /// The items of `folder` sorted by the tab's order: a view of the
+        /// folder, rebuilt when it or the order changes
+        items: Entity<Vec<QuickItem>>,
+        /// Redraws the items when the folder changes
+        _folder_sub: Subscription,
+    },
 }
 
 /// Preview of the selected item: the children of a folder, or an empty
@@ -40,19 +46,20 @@ impl Preview {
     // Replacing the subscription drops the one on the previous tab.
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
         let tab = cx.get_cur_tab();
-        self.sort_shown_folder(cx);
+        self.rebuild_items(cx);
         self.tab_sub = Some(cx.subscribe(&tab, |this: &mut Preview, _, evt, cx| {
             if *evt == TabEvent::SortChanged {
-                this.sort_shown_folder(cx);
+                this.rebuild_items(cx);
             }
         }));
     }
 
-    /// Sorts the items of the shown folder by the current tab's order.
-    fn sort_shown_folder(&mut self, cx: &mut Context<Self>) {
-        if let PreviewContent::Folder { items, .. } = &self.content {
-            let order = cx.get_cur_tab().read(cx).sort();
-            items.update(cx, |items, _| sort_items(items, &order));
+    /// Rebuilds the items of the shown folder in the current tab's order.
+    fn rebuild_items(&mut self, cx: &mut Context<Self>) {
+        if let PreviewContent::Folder { folder, items, .. } = &self.content {
+            let mut sorted = folder.read(cx).items().to_vec();
+            sort_items(&mut sorted, &cx.get_cur_tab().read(cx).sort());
+            items.update(cx, |items, _| *items = sorted);
             cx.notify();
         }
     }
@@ -64,26 +71,26 @@ impl Preview {
             None => PreviewContent::Nothing,
             Some(item) if !item.is_dir() => PreviewContent::File,
             Some(QuickItem { path, .. }) => {
-                if self.shown_folder() == Some(&path) {
+                if self.shown_folder(cx) == Some(path.as_path()) {
                     return;
                 }
                 set_scroll_offset(&self.scroll_handle, px(0.0));
-                match load_dir(&path) {
-                    Ok(mut items) => {
-                        sort_items(&mut items, &cx.get_cur_tab().read(cx).sort());
-                        PreviewContent::Folder { path, items: cx.new(|_| items) }
-                    },
-                    Err(e) => PreviewContent::UnreadableFolder { path, error: e.to_string() },
+                let folder = load_folder(path, cx);
+                PreviewContent::Folder {
+                    _folder_sub: cx.observe(&folder, |this: &mut Preview, _, cx| this.rebuild_items(cx)),
+                    folder,
+                    items: cx.new(|_| vec![]),
                 }
             }
         };
         self.content = content;
+        self.rebuild_items(cx);
         cx.notify();
     }
 
-    fn shown_folder(&self) -> Option<&PathBuf> {
+    fn shown_folder<'a>(&'a self, cx: &'a App) -> Option<&'a Path> {
         match &self.content {
-            PreviewContent::Folder { path, .. } | PreviewContent::UnreadableFolder { path, .. } => Some(path),
+            PreviewContent::Folder { folder, .. } => Some(folder.read(cx).path()),
             PreviewContent::Nothing | PreviewContent::File => None,
         }
     }
@@ -99,15 +106,20 @@ impl Render for Preview {
 
         match &self.content {
             PreviewContent::Nothing | PreviewContent::File => panel,
-            PreviewContent::UnreadableFolder { error, .. } => panel.child(
-                div()
-                    .bg(colors::BACKGROUND_MARK)
-                    .child(error.clone())
-            ),
-            PreviewContent::Folder { items, .. } => {
+            PreviewContent::Folder { folder, items, .. } => {
+                let folder = folder.read(cx);
+                if let Some(error) = folder.error() {
+                    return panel.child(
+                        div()
+                            .bg(colors::BACKGROUND_MARK)
+                            .child(error.to_string())
+                    );
+                }
+                // While loading the folder is not empty yet
+                let is_empty = matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty());
                 let selection = cx.get_cur_tab().read(cx).selection().clone();
-                
-                panel.when(items.read(cx).is_empty(), |el| el.child(
+
+                panel.when(is_empty, |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("This folder is empty")
                 ))
                 .child(
