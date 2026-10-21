@@ -23,7 +23,7 @@ impl AppState {
     /// The first tab opens `folder`; sidebar and relative numbers start as set in `config`.
     pub fn new(config: Config, folder: PathBuf, cx: &mut App) -> Self {
         let tab = cx.new(|_| TabData::new(folder, config.sort));
-        let id = tab.read(cx).id;
+        let id = tab.read(cx).id();
         
         Self {
             tabs: vec![tab],
@@ -40,7 +40,7 @@ impl AppState {
         let id = self.curtab.read(cx);
         self.tabs
             .iter()
-            .find(|t| t.read(cx).id == *id)
+            .find(|t| t.read(cx).id() == *id)
             .expect("In no case there should be an app without and active tab.")
             .clone()
     }
@@ -58,7 +58,7 @@ impl AppState {
         }
         
         // checks that the id is in the tab list
-        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id == *tab_id) else {
+        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id() == *tab_id) else {
             return;
         };
         
@@ -66,7 +66,7 @@ impl AppState {
 
         if *self.curtab.read(cx) == *tab_id {
             // There were at least two tabs, so at least one is left
-            let next_id = self.tabs.get(idx).or(self.tabs.last()).unwrap().read(cx).id;
+            let next_id = self.tabs.get(idx).or(self.tabs.last()).unwrap().read(cx).id();
             self.set_cur_tab(next_id, cx);
         }
     }
@@ -82,12 +82,12 @@ impl AppState {
     /// when negative), wrapping around at the ends of the list.
     pub fn select_tab_by_offset(&self, offset: isize, cx: &mut App) {
         let cur_id = *self.curtab.read(cx);
-        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id == cur_id) else {
+        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id() == cur_id) else {
             return;
         };
         let target = (idx as isize + offset).rem_euclid(self.tabs.len() as isize) as usize;
         if let Some(tab) = self.tabs.get(target) {
-            let target_id = tab.read(cx).id;
+            let target_id = tab.read(cx).id();
             self.set_cur_tab(target_id, cx);
         }
     }

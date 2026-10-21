@@ -43,7 +43,7 @@ impl RenderOnce for TabList {
             .iter()
             .map(|te| {
                 let tab = te.read(cx);
-                (tab.get_name(), tab.id)
+                (tab.get_name(), tab.id())
             })
             .collect::<Vec<(String, Uuid)>>();
 

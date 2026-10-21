@@ -34,15 +34,9 @@ impl Breadcrumbs {
         self.on_crumb_clicked = Some(Arc::new(handler));
         self
     }
-    
-    pub fn update_tab_path(path: PathBuf) {
-        eprintln!("Setting path to: {:?}", path);
-    }
-    
 }
 
 impl RenderOnce for Breadcrumbs {
-    // fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let seps: Vec<Div> = (1..self.crumbs.len()).map(|_| div().child("/".to_string())).collect();
         self.div

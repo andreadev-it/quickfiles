@@ -295,7 +295,7 @@ impl CurrentFolder {
         self.tab.update(cx, |tab, cx| {
             // A single navigation, stopping at the root: navigate_to selects
             // the folder we came from
-            let ancestor = tab.path.ancestors().skip(1).take(action.count).last().map(|p| p.to_path_buf());
+            let ancestor = tab.path().ancestors().skip(1).take(action.count).last().map(|p| p.to_path_buf());
             if let Some(ancestor) = ancestor {
                 tab.navigate_to(ancestor, cx);
             }

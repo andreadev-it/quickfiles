@@ -17,7 +17,6 @@ pub struct ParentFolder {
     tab: Entity<TabData>,
     tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
-    // pub focus_handle: FocusHandle
 }
 
 impl ParentFolder {
@@ -30,7 +29,6 @@ impl ParentFolder {
             tab_sub: cx.subscribe(&tab, Self::on_tab_event),
             tab,
             scroll_handle: UniformListScrollHandle::new(),
-            // focus_handle: cx.focus_handle()
         };
         view.on_path_changed(cx);
         view

@@ -18,7 +18,6 @@ pub(crate) mod preview;
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
 pub use app_root::AppRoot;
-// pub use files_pane::FilesPane;
 pub use item::Item;
 pub use sidebar::Sidebar;
 pub use statusbar::StatusBar;

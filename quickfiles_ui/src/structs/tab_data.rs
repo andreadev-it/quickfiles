@@ -14,10 +14,10 @@ pub enum TabEvent {
 }
 
 pub struct TabData {
-    pub id: Uuid,
-    pub path: PathBuf,
+    id: Uuid,
+    path: PathBuf,
     /// File name of the selected item inside `path`
-    pub selected: Option<String>,
+    selected: Option<String>,
     /// Items selected for an operation (cut, delete...), by full path.
     /// Not to be saved with the tab: it only lasts while working.
     selection: BTreeSet<PathBuf>,
@@ -42,6 +42,10 @@ impl TabData {
         }
     }
     
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
     pub fn path(&self) -> PathBuf {
         self.path.clone()
     }
