@@ -52,7 +52,7 @@ impl Render for MarkersPanel {
                         // A path without a last component ("/") is shown whole
                         .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
                 )
-                .child(KeyHint::new(letter, show_hints))
+                .child(KeyHint::new(letter.to_string(), show_hints))
         }).collect::<Vec<_>>();
 
         SidebarSection::new("Markers").children(rows)

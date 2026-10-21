@@ -83,14 +83,12 @@ pub const KEY_CONTEXT: &str = "CurrentFolder";
 pub struct SelectedItemChanged(pub Option<QuickItem>);
 
 pub struct CurrentFolder {
-    /// Path whose content is currently loaded in `items`
     path: PathBuf,
     items: Entity<Vec<QuickItem>>,
     /// Cached position of the tab's selected item inside `items`.
     /// It must always be kept in sync with `TabData::selected`.
     current: Option<usize>,
     error: Option<String>,
-    /// The tab shown, the current one: kept to save its state when leaving it
     tab: Entity<TabData>,
     tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
@@ -100,7 +98,6 @@ pub struct CurrentFolder {
 impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
 
 impl CurrentFolder {
-    /// Shows the current tab.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let tab = cx.get_cur_tab();
         let path = tab.read(cx).path();

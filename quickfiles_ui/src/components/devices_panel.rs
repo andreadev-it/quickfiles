@@ -53,7 +53,7 @@ impl Render for DevicesPanel {
                         .child(device.mount_point.to_string_lossy().to_string())
                 )
                 // Only the first ten devices have a key
-                .children(device_key(index).map(|key| KeyHint::new(key, show_hints)))
+                .children(device_key(index).map(|key| KeyHint::new(key.to_string(), show_hints)))
         }).collect::<Vec<_>>();
 
         SidebarSection::new("Devices").children(rows)
