@@ -1,13 +1,16 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use gpui::{Context, EventEmitter};
+use quickfiles_core::config::{SortKey, SortOrder};
 use uuid::Uuid;
 use crate::structs::history::{PathCacheEntry, History};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabEvent {
     PathChanged,
-    SelectionChanged
+    SelectionChanged,
+    /// The sort order changed: the panels sort the loaded items again
+    SortChanged
 }
 
 pub struct TabData {
@@ -18,13 +21,15 @@ pub struct TabData {
     /// Items selected for an operation (cut, delete...), by full path.
     /// Not to be saved with the tab: it only lasts while working.
     selection: BTreeSet<PathBuf>,
+    /// Sort order of every panel of the tab
+    sort: SortOrder,
     history: History,
 }
 
 impl EventEmitter<TabEvent> for TabData {}
 
 impl TabData {
-    pub fn new(path: Option<PathBuf>) -> Self {
+    pub fn new(path: Option<PathBuf>, sort: SortOrder) -> Self {
         let mut history = History::default();
         if let Some(p) = &path {
             history.push(p.clone());
@@ -34,6 +39,7 @@ impl TabData {
             path,
             selected: None,
             selection: BTreeSet::new(),
+            sort,
             history
         }
     }
@@ -141,6 +147,31 @@ impl TabData {
             self.selection.clear();
             cx.notify();
         }
+    }
+
+    pub fn sort(&self) -> SortOrder {
+        self.sort
+    }
+
+    pub fn sort_by(&mut self, key: SortKey, cx: &mut Context<Self>) {
+        self.set_sort(SortOrder { key, ..self.sort }, cx);
+    }
+
+    pub fn toggle_sort_reverse(&mut self, cx: &mut Context<Self>) {
+        self.set_sort(SortOrder { descending: !self.sort.descending, ..self.sort }, cx);
+    }
+
+    pub fn toggle_directories_first(&mut self, cx: &mut Context<Self>) {
+        self.set_sort(SortOrder { directories_first: !self.sort.directories_first, ..self.sort }, cx);
+    }
+
+    fn set_sort(&mut self, sort: SortOrder, cx: &mut Context<Self>) {
+        if self.sort == sort {
+            return;
+        }
+        self.sort = sort;
+        cx.emit(TabEvent::SortChanged);
+        cx.notify();
     }
 
     pub fn get_name(&self) -> String {

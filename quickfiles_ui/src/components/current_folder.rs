@@ -1,14 +1,15 @@
 use std::path::{Path, PathBuf};
 use gpui::{Action, App, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
+use quickfiles_core::config::SortKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
-use crate::features::files::load_dir;
+use crate::features::files::{load_dir, sort_items};
 use crate::features::tabs::TabExtension;
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
 
 /// Opens the selected item, file or folder, with `with` (an application name
 /// or command) or, when missing, with the system's default application.
@@ -35,6 +36,13 @@ pub enum SelectionKind {
 pub struct SelectAll {
     #[serde(default)]
     pub kind: SelectionKind,
+}
+
+/// Sorts the items of every panel of the tab by `key`.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = current_folder)]
+pub struct SortBy {
+    pub key: SortKey,
 }
 
 /// Declares actions taking a `count`, how many times to move (1 when omitted).
@@ -123,7 +131,8 @@ impl CurrentFolder {
                     let path_opt = tab.read(cx).path();
                     this.on_path_changed(path_opt, cx);
                 },
-                TabEvent::SelectionChanged => this.on_selection_changed(cx)
+                TabEvent::SelectionChanged => this.on_selection_changed(cx),
+                TabEvent::SortChanged => this.on_sort_changed(cx)
             }
         }));
     }
@@ -135,8 +144,11 @@ impl CurrentFolder {
                 vec![]
             },
             Some(path) => match load_dir(&path) {
-                Ok(items) => {
+                Ok(mut items) => {
                     self.error = None;
+                    if let Some(tab) = &self.tab {
+                        sort_items(&mut items, &tab.read(cx).sort());
+                    }
                     items
                 },
                 Err(e) => {
@@ -172,6 +184,14 @@ impl CurrentFolder {
             scroll_offset: self.scroll_handle.0.borrow().base_handle.offset().y,
         };
         tab.update(cx, |tab, _| tab.update_path_cache(path, entry));
+    }
+
+    /// Sorts the loaded items again; the selected item is kept by name.
+    fn on_sort_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(order) = self.tab.as_ref().map(|tab| tab.read(cx).sort()) else { return };
+        self.items.update(cx, |items, _| sort_items(items, &order));
+        self.sync_selection(cx);
+        cx.notify();
     }
 
     fn on_selection_changed(&mut self, cx: &mut Context<Self>) {
@@ -343,6 +363,30 @@ impl CurrentFolder {
         cx.notify();
     }
 
+    fn sort_by(&mut self, action: &SortBy, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.sort_by(action.key, cx));
+        }
+    }
+
+    fn toggle_sort_reverse(&mut self, _: &ToggleSortReverse, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.toggle_sort_reverse(cx));
+        }
+    }
+
+    fn toggle_directories_first(&mut self, _: &ToggleDirectoriesFirst, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab.clone() {
+            tab.update(cx, |tab, cx| tab.toggle_directories_first(cx));
+        }
+    }
+
+    /// Reads the current folder again from disk, keeping selection and scroll.
+    fn refresh_folder(&mut self, _: &RefreshFolder, _: &mut Window, cx: &mut Context<Self>) {
+        self.update_path_cache(cx);
+        self.on_path_changed(self.path.clone(), cx);
+    }
+
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
@@ -395,6 +439,10 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::toggle_selection))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::clear_selection))
+            .on_action(cx.listener(Self::sort_by))
+            .on_action(cx.listener(Self::toggle_sort_reverse))
+            .on_action(cx.listener(Self::toggle_directories_first))
+            .on_action(cx.listener(Self::refresh_folder))
             .flex()
             .flex_col()
             .flex_grow(2.0)

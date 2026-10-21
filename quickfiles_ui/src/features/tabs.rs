@@ -28,10 +28,7 @@ pub trait TabExtension {
 impl TabExtension for App {
     fn add_tab(&mut self, path: Option<PathBuf>) -> Entity<TabData> {
         self.update_global::<AppState, _>(|state, cx| {
-            let cloned_path = path.clone();
-            let tab = cx.new(|_| TabData::new(cloned_path));
-            state.add_tab(path, cx);
-            tab.clone()
+            state.add_tab(path, cx)
         })
     }
 

@@ -19,7 +19,7 @@ impl Global for AppState {}
 impl AppState {
     /// Sidebar and relative numbers start as set in `config`.
     pub fn new(config: Config, cx: &mut App) -> Self {
-        let tab = cx.new(|_| TabData::new(None));
+        let tab = cx.new(|_| TabData::new(None, config.sort));
         let id = tab.read(cx).id;
         
         Self {
@@ -41,14 +41,11 @@ impl AppState {
             .clone()
     }
     
-    pub fn add_tab(&mut self, path: Option<PathBuf>, cx: &mut App) -> Uuid {
-        let tab = TabData::new(path);
-        let id = tab.id;
+    pub fn add_tab(&mut self, path: Option<PathBuf>, cx: &mut App) -> Entity<TabData> {
+        let tab = TabData::new(path, self.config.read(cx).sort);
         let new_tab = cx.new(|_| tab);
-        
-        self.tabs.push(new_tab);
-        
-        id
+        self.tabs.push(new_tab.clone());
+        new_tab
     }
     
     pub fn remove_tab(&mut self, tab_id: &Uuid, cx: &mut App) {

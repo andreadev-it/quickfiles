@@ -1,11 +1,11 @@
 use std::path::PathBuf;
-use gpui::{App, Entity, FontWeight, Render, UniformListScrollHandle, Window, div, prelude::*, px};
+use gpui::{App, Entity, FontWeight, Render, Subscription, UniformListScrollHandle, Window, div, prelude::*, px};
 use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
-use crate::features::files::load_dir;
+use crate::features::files::{load_dir, sort_items};
 use crate::features::tabs::TabExtension;
-use crate::structs::QuickItem;
+use crate::structs::{AppState, QuickItem, TabEvent};
 
 /// What the preview shows for the selected item.
 enum PreviewContent {
@@ -22,6 +22,8 @@ enum PreviewContent {
 pub struct Preview {
     content: PreviewContent,
     scroll_handle: UniformListScrollHandle,
+    /// Subscription to the current tab, for its sort order
+    tab_sub: Option<Subscription>,
 }
 
 impl Preview {
@@ -29,6 +31,28 @@ impl Preview {
         Self {
             content: PreviewContent::Nothing,
             scroll_handle: UniformListScrollHandle::new(),
+            tab_sub: None,
+        }
+    }
+
+    // Follows the current tab, whose sort order applies to the shown folder.
+    // Replacing the subscription drops the one on the previous tab.
+    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
+        let tab = cx.get_cur_tab();
+        self.sort_shown_folder(cx);
+        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut Preview, _, evt, cx| {
+            if *evt == TabEvent::SortChanged {
+                this.sort_shown_folder(cx);
+            }
+        }));
+    }
+
+    /// Sorts the items of the shown folder by the current tab's order.
+    fn sort_shown_folder(&mut self, cx: &mut Context<Self>) {
+        if let PreviewContent::Folder { items, .. } = &self.content {
+            let order = cx.get_cur_tab().read(cx).sort();
+            items.update(cx, |items, _| sort_items(items, &order));
+            cx.notify();
         }
     }
 
@@ -44,7 +68,10 @@ impl Preview {
                 }
                 set_scroll_offset(&self.scroll_handle, px(0.0));
                 match load_dir(&path) {
-                    Ok(items) => PreviewContent::Folder { path, items: cx.new(|_| items) },
+                    Ok(mut items) => {
+                        sort_items(&mut items, &cx.get_cur_tab().read(cx).sort());
+                        PreviewContent::Folder { path, items: cx.new(|_| items) }
+                    },
                     Err(e) => PreviewContent::UnreadableFolder { path, error: e.to_string() },
                 }
             }
@@ -96,6 +123,7 @@ impl Render for Preview {
 pub fn preview_view(cur_folder: &Entity<CurrentFolder>, cx: &mut App) -> Entity<Preview> {
     cx.new(|cx| {
         let mut view = Preview::new();
+        view.watch_cur_tab(cx);
 
         // The current folder may have selected its item already: show it now
         let selected = cur_folder.read(cx).selected_item(cx);
@@ -103,6 +131,11 @@ pub fn preview_view(cur_folder: &Entity<CurrentFolder>, cx: &mut App) -> Entity<
 
         cx.subscribe(cur_folder, |this: &mut Preview, _, evt: &SelectedItemChanged, cx| {
             this.show(evt.0.clone(), cx);
+        }).detach();
+
+        let cur_tab_id = cx.global::<AppState>().curtab.clone();
+        cx.observe(&cur_tab_id, |this: &mut Preview, _, cx| {
+            this.watch_cur_tab(cx);
         }).detach();
 
         view

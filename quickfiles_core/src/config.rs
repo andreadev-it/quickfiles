@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::env::home_dir;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use crate::json::strip_comments;
 use crate::paths::{config_dir, expand_home};
@@ -29,6 +30,8 @@ pub struct Config {
     pub sidebar: SidebarConfig,
     pub markers: MarkersConfig,
     pub selection: SelectionConfig,
+    /// Initial sort order of every new tab
+    pub sort: SortOrder,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +57,35 @@ pub struct SelectionConfig {
     pub keep_across_folders: bool,
 }
 
+/// What the items of a folder are sorted by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SortKey {
+    #[default]
+    Name,
+    /// Folders have no meaningful size, so they are sorted by name among themselves
+    Size,
+    Modified,
+    Created,
+    Extension,
+}
+
+/// How the items of a folder are sorted. It is also the sort state of a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SortOrder {
+    pub key: SortKey,
+    pub descending: bool,
+    /// Show the folders before the files, whatever the key
+    pub directories_first: bool,
+}
+
+impl Default for SortOrder {
+    fn default() -> Self {
+        Self { key: SortKey::Name, descending: false, directories_first: true }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         
@@ -66,6 +98,7 @@ impl Default for Config {
             sidebar: SidebarConfig::default(),
             markers: MarkersConfig::default(),
             selection: SelectionConfig::default(),
+            sort: SortOrder::default(),
         }
     }
 }

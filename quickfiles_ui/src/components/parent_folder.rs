@@ -1,8 +1,8 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use gpui::{App, Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use crate::structs::{AppState, QuickItem, TabData, TabEvent};
-use crate::features::files::load_dir;
+use crate::features::files::{load_dir, sort_items};
 use crate::features::tabs::TabExtension;
 
 pub struct ParentFolder {
@@ -32,9 +32,13 @@ impl ParentFolder {
         self.tab = Some(tab.clone());
         self.on_path_changed(tab.read(cx).path(), cx);
         self.tab_sub = Some(cx.subscribe(&tab, |this: &mut ParentFolder, tab, evt, cx| {
-            if *evt == TabEvent::PathChanged {
-                let path_opt = tab.read(cx).path();
-                this.on_path_changed(path_opt, cx);
+            match evt {
+                TabEvent::PathChanged => {
+                    let path_opt = tab.read(cx).path();
+                    this.on_path_changed(path_opt, cx);
+                },
+                TabEvent::SortChanged => this.on_sort_changed(cx),
+                TabEvent::SelectionChanged => {}
             }
         }));
     }
@@ -43,13 +47,13 @@ impl ParentFolder {
         let parent = path_opt.as_ref().and_then(|path| path.parent()).map(|p| p.to_path_buf());
         // Errors are not shown here: the parent is just a preview
         // and the current folder already reports them.
-        let items = parent.as_ref()
+        let mut items = parent.as_ref()
             .and_then(|parent| load_dir(parent).ok())
             .unwrap_or_default();
-        let cur_name = path_opt.as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().to_string());
-        self.current = cur_name.and_then(|name| items.iter().position(|item| item.file_name() == name.as_str()));
+        if let Some(tab) = &self.tab {
+            sort_items(&mut items, &tab.read(cx).sort());
+        }
+        self.current = current_position(&items, path_opt.as_deref());
         self.items = cx.new(|_| items);
 
         // The path cache entry of the parent folder may be saved by CurrentFolder while
@@ -58,6 +62,21 @@ impl ParentFolder {
         cx.defer(move |cx| {
             let _ = view.update(cx, |this, cx| this.restore_scroll(parent, cx));
         });
+        cx.notify();
+    }
+
+    /// Sorts the loaded items again, keeping the current folder visible.
+    fn on_sort_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab.clone() else { return };
+        let (order, path) = {
+            let tab = tab.read(cx);
+            (tab.sort(), tab.path())
+        };
+        self.items.update(cx, |items, _| sort_items(items, &order));
+        self.current = current_position(self.items.read(cx), path.as_deref());
+        if let Some(idx) = self.current {
+            self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
@@ -98,6 +117,12 @@ impl Render for ParentFolder {
                         })
             )
     }
+}
+
+/// Position of the folder `path` among the items of its parent.
+fn current_position(items: &[QuickItem], path: Option<&Path>) -> Option<usize> {
+    let name = path?.file_name()?.to_string_lossy();
+    items.iter().position(|item| item.file_name() == name)
 }
 
 pub fn parent_folder_view(cx: &mut App) -> Entity<ParentFolder> {

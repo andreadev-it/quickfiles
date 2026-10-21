@@ -40,6 +40,13 @@
         "ctrl-a": ["current_folder::SelectAll", { "kind": "all" }],
         "ctrl-shift-a": ["current_folder::SelectAll", { "kind": "files" }],
         "ctrl-A": ["current_folder::SelectAll", { "kind": "folders" }],
-        "escape": "current_folder::ClearSelection"
+        "escape": "current_folder::ClearSelection",
+        "s n": ["current_folder::SortBy", { "key": "name" }],
+        "s s": ["current_folder::SortBy", { "key": "size" }],
+        "s m": ["current_folder::SortBy", { "key": "modified" }],
+        "s c": ["current_folder::SortBy", { "key": "created" }],
+        "s t": ["current_folder::SortBy", { "key": "extension" }],
+        "s r": "current_folder::ToggleSortReverse",
+        "s d": "current_folder::ToggleDirectoriesFirst"
     }
 }
