@@ -11,12 +11,12 @@ pub struct Device {
     pub available: u64,
 }
 
-/// Lists the mounted disks the user can browse.
-/// `sysinfo` already skips the virtual file systems (`proc`, `tmpfs`, snaps...).
 pub fn list_devices() -> Vec<Device> {
+    // sysinfo already skips the virtual file systems (proc, tmpfs, snaps...)
     Disks::new_with_refreshed_list()
         .list()
         .iter()
+        // The boot mounts are not meant to be browsed
         .filter(|disk| !is_system_mount(disk.mount_point()))
         .map(|disk| Device {
             name: disk.name().to_string_lossy().into_owned(),
@@ -27,7 +27,6 @@ pub fn list_devices() -> Vec<Device> {
         .collect()
 }
 
-/// Mounts used by the system to boot, not meant to be browsed.
 fn is_system_mount(mount_point: &Path) -> bool {
     mount_point.starts_with("/boot")
 }

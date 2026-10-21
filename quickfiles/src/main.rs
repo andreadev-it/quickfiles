@@ -35,7 +35,6 @@ fn main() {
                 eprintln!("Ignoring the configuration file: {e}");
                 Config::default()
             });
-            // The command line wins over the configuration
             let folder = folder.unwrap_or_else(|| config.start_folder());
             let app_state = AppState::new(config, folder, cx);
             cx.set_global(app_state);
@@ -62,10 +61,8 @@ fn main() {
         });
 }
 
-/// The folder given on the command line, absolute. "~" is expanded here too,
-/// for when the shell doesn't do it (as in "~/Documents" in quotes).
-/// A path that is not a folder is reported and ignored.
 fn command_line_folder(path: &std::path::Path) -> Option<PathBuf> {
+    // The shell doesn't expand "~" in quotes ("~/Documents")
     let path = expand_home(&path.to_string_lossy());
     let path = match path::absolute(&path) {
         Ok(path) => path,

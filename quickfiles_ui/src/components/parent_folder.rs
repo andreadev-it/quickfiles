@@ -6,13 +6,8 @@ use crate::structs::{Folder, TabData, TabEvent, load_folder};
 use crate::features::files::sort_items;
 
 pub struct ParentFolder {
-    /// The parent of the tab's folder, with the subscription redrawing the
-    /// items when it changes. A root has no parent: the panel stays empty
     parent: Option<(Entity<Folder>, Subscription)>,
-    /// The items of `parent` sorted by the tab's order: a view of the folder,
-    /// rebuilt when it or the order changes
     items: Entity<Vec<QuickItem>>,
-    /// Position of the current folder inside `items`
     current: Option<usize>,
     tab: Entity<TabData>,
     tab_sub: Subscription,
@@ -20,7 +15,6 @@ pub struct ParentFolder {
 }
 
 impl ParentFolder {
-    /// Shows the parent of the folder of `tab`.
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             parent: None,
@@ -34,8 +28,6 @@ impl ParentFolder {
         view
     }
 
-    /// Shows `tab` instead of the current one. Replacing the subscription
-    /// drops the one on the previous tab.
     pub fn set_tab(&mut self, tab: Entity<TabData>, cx: &mut Context<Self>) {
         self.tab = tab;
         self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
@@ -50,7 +42,6 @@ impl ParentFolder {
         }
     }
 
-    /// Loads the parent of the tab's folder.
     fn on_path_changed(&mut self, cx: &mut Context<Self>) {
         let path = self.tab.read(cx).path();
         self.parent = path.parent().map(|parent| {
@@ -68,10 +59,8 @@ impl ParentFolder {
         });
     }
 
-    /// Rebuilds `items` from the parent folder in the tab's order, keeping the
-    /// current folder visible. Errors are not shown here: the parent is just a
-    /// preview and the current folder already reports them.
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
+        // A failed folder has no items: the errors are reported by the current folder
         let mut items = self.parent.as_ref()
             .map(|(folder, _)| folder.read(cx).items().to_vec())
             .unwrap_or_default();

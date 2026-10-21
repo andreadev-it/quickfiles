@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use gpui::{App, AppContext, Context, Entity};
 use quickfiles_core::files::{LoadDirError, QuickItem, load_dir};
 
-/// What is known of the content of a folder.
 pub enum FolderContent {
     /// Not read yet: with the daemon, while waiting for its answer
     Loading,
@@ -42,7 +41,6 @@ impl Folder {
         }
     }
 
-    /// Reads the folder again from disk.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.content = read_content(&self.path);
         cx.notify();

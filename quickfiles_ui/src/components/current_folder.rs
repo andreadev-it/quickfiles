@@ -83,19 +83,14 @@ pub const KEY_CONTEXT: &str = "CurrentFolder";
 pub struct SelectedItemChanged(pub Option<QuickItem>);
 
 pub struct CurrentFolder {
-    /// The folder of the tab, as read from disk
     folder: Entity<Folder>,
-    /// Redraws the items when the folder changes (a reload, later the daemon's answer)
     folder_sub: Subscription,
-    /// The items of `folder` sorted by the tab's order: a view of the folder,
-    /// rebuilt when it or the order changes
     items: Entity<Vec<QuickItem>>,
-    /// Cached position of the tab's selected item inside `items`.
-    /// It must always be kept in sync with `TabData::selected`.
     current: Option<usize>,
     tab: Entity<TabData>,
     tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
+    /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
 }
 
@@ -152,7 +147,6 @@ impl CurrentFolder {
         self.show_folder(cx);
     }
 
-    /// Shows the folder just loaded, with the scroll it had when it was left.
     fn show_folder(&mut self, cx: &mut Context<Self>) {
         // sync_selection then scrolls only if the selected item is not visible
         let offset = self.tab.read(cx).path_cache_entry(self.folder.read(cx).path())
@@ -166,7 +160,6 @@ impl CurrentFolder {
         self.rebuild_items(cx);
     }
 
-    /// Rebuilds `items` from the folder in the tab's order; the selected item is kept by name.
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
         let mut items = self.folder.read(cx).items().to_vec();
         sort_items(&mut items, &self.tab.read(cx).sort());

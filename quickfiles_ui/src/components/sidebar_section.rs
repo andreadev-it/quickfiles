@@ -2,7 +2,6 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString
 
 use crate::colors;
 
-/// A titled section of the sidebar; the caller decides what goes inside.
 #[derive(IntoElement)]
 pub struct SidebarSection {
     title: SharedString,

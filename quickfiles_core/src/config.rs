@@ -141,11 +141,11 @@ impl Config {
     }
 
     /// The folder to open at startup and in new tabs, with "~" expanded:
-    /// the configured one or the home folder. Without a home, the working
-    /// folder or, as a last resort, the root.
+    /// the configured one or the home folder.
     pub fn start_folder(&self) -> PathBuf {
         self.start_folder.as_deref().map(expand_home)
             .or_else(home_dir)
+            // Without a home, the working folder or, as a last resort, the root
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR_STR))
     }

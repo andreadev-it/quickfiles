@@ -15,10 +15,8 @@ enum PreviewContent {
     File,
     Folder {
         folder: Entity<Folder>,
-        /// The items of `folder` sorted by the tab's order: a view of the
-        /// folder, rebuilt when it or the order changes
+        // Sorted copy of the folder's items, rebuilt when it or the order changes
         items: Entity<Vec<QuickItem>>,
-        /// Redraws the items when the folder changes
         _folder_sub: Subscription,
     },
 }
@@ -28,13 +26,11 @@ enum PreviewContent {
 pub struct Preview {
     content: PreviewContent,
     scroll_handle: UniformListScrollHandle,
-    /// The tab shown, whose sort order applies to the shown folder
     tab: Entity<TabData>,
     tab_sub: Subscription,
 }
 
 impl Preview {
-    /// Shows the item selected in `cur_folder`, which shows `tab`.
     pub fn new(tab: Entity<TabData>, cur_folder: &Entity<CurrentFolder>, cx: &mut Context<Self>) -> Self {
         cx.subscribe(cur_folder, |this: &mut Preview, _, evt: &SelectedItemChanged, cx| {
             this.show(evt.0.clone(), cx);
@@ -52,8 +48,6 @@ impl Preview {
         view
     }
 
-    /// Shows `tab` instead of the current one. Replacing the subscription
-    /// drops the one on the previous tab.
     pub fn set_tab(&mut self, tab: Entity<TabData>, cx: &mut Context<Self>) {
         self.tab = tab;
         self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
@@ -66,7 +60,6 @@ impl Preview {
         }
     }
 
-    /// Rebuilds the items of the shown folder in the current tab's order.
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
         if let PreviewContent::Folder { folder, items, .. } = &self.content {
             let mut sorted = folder.read(cx).items().to_vec();

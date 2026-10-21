@@ -52,7 +52,6 @@ impl Render for DevicesPanel {
                         .text_ellipsis_start()
                         .child(device.mount_point.to_string_lossy().to_string())
                 )
-                // Only the first ten devices have a key
                 .children(device_key(index).map(|key| KeyHint::new(key.to_string(), show_hints)))
         }).collect::<Vec<_>>();
 

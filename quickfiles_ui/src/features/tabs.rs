@@ -38,7 +38,6 @@ impl TabExtension for App {
     }
 }
 
-/// Tabs are app-wide, so their actions are handled globally.
 pub fn init(cx: &mut App) {
     cx.on_action(add_tab);
     cx.on_action(next_tab);

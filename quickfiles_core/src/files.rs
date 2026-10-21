@@ -1,5 +1,3 @@
-//! The items of a folder, as read from disk.
-
 use std::borrow::Cow;
 use std::fs::{self, DirEntry};
 use std::io::{self, ErrorKind};
