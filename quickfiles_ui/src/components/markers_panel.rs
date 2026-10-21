@@ -2,6 +2,7 @@ use gpui::{Entity, InteractiveElement, MouseButton, ParentElement, Render, Style
 
 use quickfiles_core::config::Config;
 use crate::colors;
+use crate::components::{KeyHint, SidebarSection};
 use crate::features::markers::navigate_to_marker;
 use crate::input::{self, InputState, Operator};
 use crate::structs::{AppState, Markers};
@@ -51,35 +52,9 @@ impl Render for MarkersPanel {
                         // A path without a last component ("/") is shown whole
                         .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
                 )
-                .child(
-                    div()
-                        .px_1()
-                        .bg(colors::BACKGROUND_ALT)
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(colors::BORDER_COLOR)
-                        .opacity(if show_hints { 1.0 } else { 0.0 })
-                        .child(letter.to_string())
-                )
+                .child(KeyHint::new(letter, show_hints))
         }).collect::<Vec<_>>();
 
-        div()
-            .child(
-                div()
-                    .bg(colors::BACKGROUND_ALT)
-                    .px_2()
-                    .border_b_1()
-                    .child("Markers")
-            )
-            .child(
-                div()
-                    .min_h_10()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .py_1()
-                    .children(rows)
-            )
-            .border_b_1()
+        SidebarSection::new("Markers").children(rows)
     }
 }

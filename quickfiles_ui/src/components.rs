@@ -11,6 +11,9 @@ mod tab_path;
 pub(crate) mod current_folder;
 mod parent_folder;
 mod markers_panel;
+mod devices_panel;
+mod sidebar_section;
+mod key_hint;
 pub(crate) mod preview;
 
 pub use breadcrumbs::Breadcrumbs;
@@ -24,3 +27,6 @@ pub use tab_list::{TabList, tab_list};
 pub use tab_layout::TabLayout;
 pub use tab_path::TabPath;
 pub use markers_panel::MarkersPanel;
+pub use devices_panel::DevicesPanel;
+pub use sidebar_section::SidebarSection;
+pub use key_hint::KeyHint;

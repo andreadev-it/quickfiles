@@ -68,6 +68,7 @@ impl RenderOnce for TabList {
                         .border_r_1()
                         .bg(colors::BACKGROUND)
                         .px_2()
+                        .py_1()
                         .h_full()
                         .flex()
                         .items_center()

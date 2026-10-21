@@ -1,6 +1,7 @@
 use gpui::{Action, App};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
 use crate::structs::AppState;
 
@@ -11,7 +12,7 @@ pub struct SetMarker {
     pub letter: char,
 }
 
-/// Navigates to the marker saved under `letter`.
+/// Navigates to the marker saved under `letter`, or to the device of a digit.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = markers)]
 pub struct GoToMarker {
@@ -45,7 +46,10 @@ fn set_marker(action: &SetMarker, cx: &mut App) {
 }
 
 fn go_to_marker(action: &GoToMarker, cx: &mut App) {
-    navigate_to_marker(action.letter, cx);
+    match device_index(action.letter) {
+        Some(index) => navigate_to_device(index, cx),
+        None => navigate_to_marker(action.letter, cx),
+    }
 }
 
 /// Navigates the current tab to the marker saved under `letter`, if any.

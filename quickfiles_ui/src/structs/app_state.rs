@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use quickfiles_core::config::Config;
+use quickfiles_core::devices::{Device, list_devices};
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
 use crate::structs::{Markers, TabData};
@@ -8,6 +9,8 @@ pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
     pub curtab: Entity<Uuid>,
     pub markers: Entity<Markers>,
+    /// The mounted disks, read again each time the sidebar is shown
+    pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
     /// The user's configuration, as loaded at startup
@@ -26,6 +29,7 @@ impl AppState {
             tabs: vec![tab],
             curtab: cx.new(|_| id),
             markers: cx.new(|_| Markers::load()),
+            devices: cx.new(|_| list_devices()),
             sidebar_visible: cx.new(|_| config.sidebar.visible),
             relative_numbers: cx.new(|_| config.relative_numbers),
             config: cx.new(|_| config),
@@ -71,10 +75,18 @@ impl AppState {
     }
 
     pub fn toggle_sidebar(&self, cx: &mut App) {
-        self.sidebar_visible.update(cx, |visible, cx| {
+        let visible = self.sidebar_visible.update(cx, |visible, cx| {
             *visible = !*visible;
             cx.notify();
-        })
+            *visible
+        });
+        // Disks change while the app runs
+        if visible {
+            self.devices.update(cx, |devices, cx| {
+                *devices = list_devices();
+                cx.notify();
+            });
+        }
     }
 
     pub fn toggle_relative_numbers(&self, cx: &mut App) {

@@ -7,7 +7,7 @@ use quickfiles_core::paths::data_dir;
 
 const MARKERS_FILE: &str = "markers";
 
-/// Markers: remembered folders by letter, in the user's order: the order of the file, with new
+/// Markers: remembered folders by letter (a-z, A-Z), in the user's order: the order of the file, with new
 /// markers at the end. They are saved in the data folder, one per line:
 /// the letter, a space and the path ("d /home/me/Downloads").
 #[derive(Debug, Default)]
@@ -41,7 +41,11 @@ impl Markers {
     }
 
     /// Sets the marker of `letter`, keeping its place if it already exists.
+    /// Characters other than letters are ignored.
     pub fn set(&mut self, letter: char, path: PathBuf, cx: &mut Context<Self>) {
+        if !is_marker_letter(letter) {
+            return;
+        }
         insert_or_replace(&mut self.markers, letter, path);
         self.save();
         cx.notify();
@@ -83,6 +87,11 @@ fn insert_or_replace(markers: &mut Vec<(char, PathBuf)>, letter: char, path: Pat
     }
 }
 
+/// Markers use the letters; digits are for the devices.
+pub fn is_marker_letter(c: char) -> bool {
+    c.is_ascii_alphabetic()
+}
+
 fn file_path() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join(MARKERS_FILE))
 }
@@ -94,7 +103,7 @@ fn parse(source: &str) -> Vec<(char, PathBuf)> {
     let mut markers = Vec::new();
     for line in source.lines().filter(|line| !line.trim().is_empty()) {
         let mut chars = line.chars();
-        let letter = chars.next().filter(|letter| !letter.is_whitespace());
+        let letter = chars.next().filter(|letter| is_marker_letter(*letter));
         let path = chars.as_str().strip_prefix(' ').filter(|path| !path.is_empty());
         match letter.zip(path) {
             Some((letter, path)) => {
@@ -148,7 +157,7 @@ mod tests {
 
     #[test]
     fn skips_invalid_lines_and_keeps_the_last_duplicate_in_the_first_place() {
-        let markers = parse("ab /no-space-after-letter\nc\n /no-letter\nd /first\ne /other\nd /second\n");
+        let markers = parse("ab /no-space-after-letter\nc\n /no-letter\n1 /digit\nd /first\ne /other\nd /second\n");
         assert_eq!(markers, [
             ('d', PathBuf::from("/second")),
             ('e', PathBuf::from("/other")),
