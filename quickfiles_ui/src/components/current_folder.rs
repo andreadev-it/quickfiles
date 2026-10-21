@@ -90,8 +90,9 @@ pub struct CurrentFolder {
     /// It must always be kept in sync with `TabData::selected`.
     current: Option<usize>,
     error: Option<String>,
-    tab: Option<Entity<TabData>>,
-    tab_sub: Option<Subscription>,
+    /// The tab shown, the current one: kept to save its state when leaving it
+    tab: Entity<TabData>,
+    tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
     pub focus_handle: FocusHandle
 }
@@ -99,17 +100,21 @@ pub struct CurrentFolder {
 impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
 
 impl CurrentFolder {
-    pub fn new(cx: &mut App) -> Self {
-        Self {
+    /// Shows the current tab.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let tab = cx.get_cur_tab();
+        let mut view = Self {
             path: None,
             items: cx.new(|_| vec![]),
             current: None,
             error: None,
-            tab: None,
-            tab_sub: None,
+            tab_sub: cx.subscribe(&tab, Self::on_tab_event),
+            tab,
             scroll_handle: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle()
-        }
+        };
+        view.on_path_changed(view.tab.read(cx).path(), cx);
+        view
     }
 
     // Follows the current tab: loads its path and subscribes to its events.
@@ -117,24 +122,25 @@ impl CurrentFolder {
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
         // remember where we were in the tab we are leaving
         self.update_path_cache(cx);
-        let tab = cx.get_cur_tab();
-        self.tab = Some(tab.clone());
-        self.on_path_changed(tab.read(cx).path(), cx);
-        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut CurrentFolder, tab, evt, cx| {
-            match evt {
-                TabEvent::PathChanged => {
-                    let keep_selection = cx.global::<AppState>().config.read(cx).selection.keep_across_folders;
-                    if !keep_selection {
-                        tab.update(cx, |tab, cx| tab.clear_selection(cx));
-                    }
-                    this.update_path_cache(cx);
-                    let path_opt = tab.read(cx).path();
-                    this.on_path_changed(path_opt, cx);
-                },
-                TabEvent::SelectionChanged => this.on_selection_changed(cx),
-                TabEvent::SortChanged => this.on_sort_changed(cx)
-            }
-        }));
+        self.tab = cx.get_cur_tab();
+        self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
+        self.on_path_changed(self.tab.read(cx).path(), cx);
+    }
+
+    fn on_tab_event(&mut self, tab: Entity<TabData>, evt: &TabEvent, cx: &mut Context<Self>) {
+        match evt {
+            TabEvent::PathChanged => {
+                let keep_selection = cx.global::<AppState>().config.read(cx).selection.keep_across_folders;
+                if !keep_selection {
+                    tab.update(cx, |tab, cx| tab.clear_selection(cx));
+                }
+                self.update_path_cache(cx);
+                let path_opt = tab.read(cx).path();
+                self.on_path_changed(path_opt, cx);
+            },
+            TabEvent::SelectionChanged => self.on_selection_changed(cx),
+            TabEvent::SortChanged => self.on_sort_changed(cx)
+        }
     }
 
     pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -146,9 +152,7 @@ impl CurrentFolder {
             Some(path) => match load_dir(&path) {
                 Ok(mut items) => {
                     self.error = None;
-                    if let Some(tab) = &self.tab {
-                        sort_items(&mut items, &tab.read(cx).sort());
-                    }
+                    sort_items(&mut items, &self.tab.read(cx).sort());
                     items
                 },
                 Err(e) => {
@@ -162,8 +166,7 @@ impl CurrentFolder {
         // Restore the scroll of the folder; sync_selection then scrolls
         // only if the selected item is not visible.
         let offset = path_opt.as_ref()
-            .zip(self.tab.as_ref())
-            .and_then(|(p, tab)| tab.read(cx).path_cache_entry(p).map(|entry| entry.scroll_offset))
+            .and_then(|p| self.tab.read(cx).path_cache_entry(p).map(|entry| entry.scroll_offset))
             .unwrap_or_default();
         set_scroll_offset(&self.scroll_handle, offset);
         self.path = path_opt;
@@ -174,7 +177,7 @@ impl CurrentFolder {
 
     /// Saves selection and scroll of the loaded folder in the tab's path cache.
     fn update_path_cache(&self, cx: &mut Context<Self>) {
-        let (Some(tab), Some(path)) = (self.tab.clone(), self.path.clone()) else {
+        let Some(path) = self.path.clone() else {
             return;
         };
         let entry = PathCacheEntry {
@@ -183,19 +186,19 @@ impl CurrentFolder {
                 .map(|item| item.file_name().into_owned()),
             scroll_offset: self.scroll_handle.0.borrow().base_handle.offset().y,
         };
-        tab.update(cx, |tab, _| tab.update_path_cache(path, entry));
+        self.tab.update(cx, |tab, _| tab.update_path_cache(path, entry));
     }
 
     /// Sorts the loaded items again; the selected item is kept by name.
     fn on_sort_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(order) = self.tab.as_ref().map(|tab| tab.read(cx).sort()) else { return };
+        let order = self.tab.read(cx).sort();
         self.items.update(cx, |items, _| sort_items(items, &order));
         self.sync_selection(cx);
         cx.notify();
     }
 
     fn on_selection_changed(&mut self, cx: &mut Context<Self>) {
-        let selected = self.tab.as_ref().and_then(|tab| tab.read(cx).selected());
+        let selected = self.tab.read(cx).selected();
         let items = self.items.read(cx);
         // Selections made here are already cached: only resync on external ones
         let in_sync = self.current
@@ -210,11 +213,7 @@ impl CurrentFolder {
     /// Looks up the tab's selected item in the loaded items. If it is missing,
     /// falls back to the first item and writes it back to the tab.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.tab.clone() else {
-            self.current = None;
-            self.emit_selected_item(cx);
-            return;
-        };
+        let tab = self.tab.clone();
         let selected = tab.read(cx).selected();
         let items = self.items.read(cx);
         let found = selected
@@ -242,9 +241,7 @@ impl CurrentFolder {
         };
         self.current = Some(idx);
         self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.select(Some(name), cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.select(Some(name), cx));
         self.emit_selected_item(cx);
         cx.notify();
     }
@@ -303,8 +300,7 @@ impl CurrentFolder {
     }
 
     fn go_parent(&mut self, action: &GoToParent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tab.clone() else { return };
-        tab.update(cx, |tab, cx| {
+        self.tab.update(cx, |tab, cx| {
             // A single navigation, stopping at the root: navigate_to selects
             // the folder we came from
             let ancestor = tab.path.as_ref()
@@ -317,23 +313,19 @@ impl CurrentFolder {
     }
 
     fn jump_back(&mut self, action: &JumpBack, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.jump_back(action.count, cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.jump_back(action.count, cx));
     }
 
     fn jump_forward(&mut self, action: &JumpForward, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.jump_forward(action.count, cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.jump_forward(action.count, cx));
     }
 
     fn toggle_selection(&mut self, action: &ToggleSelection, _: &mut Window, cx: &mut Context<Self>) {
-        let (Some(tab), Some(idx)) = (self.tab.clone(), self.current) else { return };
+        let Some(idx) = self.current else { return };
         let items = self.items.read(cx);
         let paths: Vec<PathBuf> = items.iter().skip(idx).take(action.count).map(|item| item.path.clone()).collect();
         let last = items.len().saturating_sub(1);
-        tab.update(cx, |tab, cx| {
+        self.tab.update(cx, |tab, cx| {
             for path in paths {
                 tab.toggle_in_selection(path, cx);
             }
@@ -342,7 +334,6 @@ impl CurrentFolder {
     }
 
     fn select_all(&mut self, action: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tab.clone() else { return };
         let paths = self.items.read(cx)
             .iter()
             .filter(|item| match action.kind {
@@ -352,33 +343,25 @@ impl CurrentFolder {
             })
             .map(|item| item.path.clone())
             .collect();
-        tab.update(cx, |tab, cx| tab.replace_selection(paths, cx));
+        self.tab.update(cx, |tab, cx| tab.replace_selection(paths, cx));
         cx.notify();
     }
 
     fn clear_selection(&mut self, _: &ClearSelection, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.clear_selection(cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.clear_selection(cx));
         cx.notify();
     }
 
     fn sort_by(&mut self, action: &SortBy, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.sort_by(action.key, cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.sort_by(action.key, cx));
     }
 
     fn toggle_sort_reverse(&mut self, _: &ToggleSortReverse, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.toggle_sort_reverse(cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.toggle_sort_reverse(cx));
     }
 
     fn toggle_directories_first(&mut self, _: &ToggleDirectoriesFirst, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tab.clone() {
-            tab.update(cx, |tab, cx| tab.toggle_directories_first(cx));
-        }
+        self.tab.update(cx, |tab, cx| tab.toggle_directories_first(cx));
     }
 
     /// Reads the current folder again from disk, keeping selection and scroll.
@@ -392,9 +375,7 @@ impl CurrentFolder {
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.selected_item(cx) else { return };
         if item.is_dir() {
-            if let Some(tab) = self.tab.clone() {
-                tab.update(cx, |tab, cx| tab.navigate_to(Some(item.path), cx));
-            }
+            self.tab.update(cx, |tab, cx| tab.navigate_to(Some(item.path), cx));
         } else {
             open_path(&item.path, None);
         }
@@ -492,8 +473,7 @@ fn open_path(path: &Path, with: Option<String>) {
 
 pub fn current_folder_view(cx: &mut App) -> Entity<CurrentFolder> {
     cx.new(|cx| {
-        let mut view = CurrentFolder::new(cx);
-        view.watch_cur_tab(cx);
+        let view = CurrentFolder::new(cx);
 
         // check for changes in tab
         let cur_tab_id = cx.global::<AppState>().curtab.clone();

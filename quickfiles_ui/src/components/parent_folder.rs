@@ -9,38 +9,43 @@ pub struct ParentFolder {
     items: Entity<Vec<QuickItem>>,
     /// Position of the current folder inside `items`
     current: Option<usize>,
-    tab: Option<Entity<TabData>>,
-    tab_sub: Option<Subscription>,
+    tab: Entity<TabData>,
+    tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
     // pub focus_handle: FocusHandle
 }
 
 impl ParentFolder {
-    pub fn new(cx: &mut App) -> Self {
-        Self {
+    /// Shows the parent folder of the current tab.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let tab = cx.get_cur_tab();
+        let mut view = Self {
             items: cx.new(|_| vec![]),
             current: None,
-            tab: None,
-            tab_sub: None,
+            tab_sub: cx.subscribe(&tab, Self::on_tab_event),
+            tab,
             scroll_handle: UniformListScrollHandle::new(),
             // focus_handle: cx.focus_handle()
-        }
+        };
+        view.on_path_changed(view.tab.read(cx).path(), cx);
+        view
     }
 
     fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
-        let tab = cx.get_cur_tab();
-        self.tab = Some(tab.clone());
-        self.on_path_changed(tab.read(cx).path(), cx);
-        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut ParentFolder, tab, evt, cx| {
-            match evt {
-                TabEvent::PathChanged => {
-                    let path_opt = tab.read(cx).path();
-                    this.on_path_changed(path_opt, cx);
-                },
-                TabEvent::SortChanged => this.on_sort_changed(cx),
-                TabEvent::SelectionChanged => {}
-            }
-        }));
+        self.tab = cx.get_cur_tab();
+        self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
+        self.on_path_changed(self.tab.read(cx).path(), cx);
+    }
+
+    fn on_tab_event(&mut self, tab: Entity<TabData>, evt: &TabEvent, cx: &mut Context<Self>) {
+        match evt {
+            TabEvent::PathChanged => {
+                let path_opt = tab.read(cx).path();
+                self.on_path_changed(path_opt, cx);
+            },
+            TabEvent::SortChanged => self.on_sort_changed(cx),
+            TabEvent::SelectionChanged => {}
+        }
     }
 
     pub fn on_path_changed(&mut self, path_opt: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -50,9 +55,7 @@ impl ParentFolder {
         let mut items = parent.as_ref()
             .and_then(|parent| load_dir(parent).ok())
             .unwrap_or_default();
-        if let Some(tab) = &self.tab {
-            sort_items(&mut items, &tab.read(cx).sort());
-        }
+        sort_items(&mut items, &self.tab.read(cx).sort());
         self.current = current_position(&items, path_opt.as_deref());
         self.items = cx.new(|_| items);
 
@@ -67,9 +70,8 @@ impl ParentFolder {
 
     /// Sorts the loaded items again, keeping the current folder visible.
     fn on_sort_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.tab.clone() else { return };
         let (order, path) = {
-            let tab = tab.read(cx);
+            let tab = self.tab.read(cx);
             (tab.sort(), tab.path())
         };
         self.items.update(cx, |items, _| sort_items(items, &order));
@@ -84,8 +86,7 @@ impl ParentFolder {
     /// the current folder is visible.
     fn restore_scroll(&mut self, parent: Option<PathBuf>, cx: &mut Context<Self>) {
         let offset = parent.as_ref()
-            .zip(self.tab.as_ref())
-            .and_then(|(p, tab)| tab.read(cx).path_cache_entry(p).map(|entry| entry.scroll_offset))
+            .and_then(|p| self.tab.read(cx).path_cache_entry(p).map(|entry| entry.scroll_offset))
             .unwrap_or_default();
         set_scroll_offset(&self.scroll_handle, offset);
         if let Some(idx) = self.current {
@@ -127,8 +128,7 @@ fn current_position(items: &[QuickItem], path: Option<&Path>) -> Option<usize> {
 
 pub fn parent_folder_view(cx: &mut App) -> Entity<ParentFolder> {
     cx.new(|cx| {
-        let mut view = ParentFolder::new(cx);
-        view.watch_cur_tab(cx);
+        let view = ParentFolder::new(cx);
 
         // check for changes in tab
         let cur_tab_id = cx.global::<AppState>().curtab.clone();
