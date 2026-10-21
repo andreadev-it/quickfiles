@@ -3,6 +3,7 @@
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Name, NameType, ToFsName, ToNsName};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -13,6 +14,18 @@ use crate::files::{LoadDirError, QuickItem};
 const MAX_MESSAGE_LEN: u32 = 64 * 1024 * 1024;
 
 pub type RequestId = u64;
+
+/// The daemon's socket. Its name carries the version, so that a client never
+/// talks to a daemon of another build, like one still running after an update.
+pub fn socket_name() -> io::Result<Name<'static>> {
+    let file_name = format!("quickfiles-{}.sock", env!("CARGO_PKG_VERSION"));
+    // macOS has no namespace for sockets: they need a file
+    if GenericNamespaced::is_supported() {
+        file_name.to_ns_name::<GenericNamespaced>()
+    } else {
+        std::env::temp_dir().join(file_name).to_fs_name::<GenericFilePath>()
+    }
+}
 
 /// What the UI asks the daemon.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

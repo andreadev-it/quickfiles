@@ -17,10 +17,20 @@ use gpui_platform::current_platform;
 struct Args {
     /// Specific folder to open
     path: Option<PathBuf>,
+    /// Runs the daemon instead of the UI; the UI starts it when needed
+    #[arg(long, hide = true)]
+    daemon: bool,
 }
 
 fn main() {
     let args = Args::parse();
+    if args.daemon {
+        if let Err(e) = quickfiles_daemon::run() {
+            eprintln!("The daemon stopped: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let folder = args.path.as_deref().and_then(command_line_folder);
 
     Application::with_platform(current_platform(false))
