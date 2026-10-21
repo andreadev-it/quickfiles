@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 use quickfiles_core::paths::expand_home;
-use gpui::{Action, App, Entity, Window, actions, prelude::*};
+use gpui::{Action, App, BorrowAppContext, Entity, actions};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use itertools::Itertools;
 use uuid::Uuid;
-use crate::{components::AppRoot, structs::{AppState, TabData}};
+use crate::structs::{AppState, TabData};
 
 actions!(quickfiles, [AddTab, NextTab, PrevTab, CloseTab]);
 
@@ -17,107 +16,62 @@ pub struct NavigateTo {
     pub path: String,
 }
 
+/// Shortcuts to the tabs of `AppState` from any context. The logic stays
+/// in `AppState`: these only reach it.
 pub trait TabExtension {
-    fn add_tab(&mut self, path: PathBuf) -> Entity<TabData>;
     fn change_cur_path(&mut self, path: PathBuf);
     fn get_cur_tab(&self) -> Entity<TabData>;
     fn set_cur_tab(&mut self, tab_id: &Uuid);
-    // fn get_tab_list(&self) -> Vec<Entity<TabData>>;
 }
 
 impl TabExtension for App {
-    fn add_tab(&mut self, path: PathBuf) -> Entity<TabData> {
-        self.update_global::<AppState, _>(|state, cx| {
-            state.add_tab(path, cx)
-        })
-    }
-
     fn change_cur_path(&mut self, path: PathBuf) {
-        self.update_global::<AppState, _>(|state, cx| {
-            state.cur_tab(cx).update(cx, |tab, cx| tab.navigate_to(path, cx))
-        })
+        self.get_cur_tab().update(self, |tab, cx| tab.navigate_to(path, cx));
     }
 
     fn get_cur_tab(&self) -> Entity<TabData> {
-        let state = self.global::<AppState>();
-        state.cur_tab(self)
+        self.global::<AppState>().cur_tab(self)
     }
 
     fn set_cur_tab(&mut self, tab_id: &Uuid) {
-        self.update_global::<AppState, _>(|state, cx| {
-            state.curtab.update(cx, |id, cx| {
-                id.clone_from(tab_id);
-                cx.notify();
-            })
-        });
+        self.update_global::<AppState, _>(|state, cx| state.set_cur_tab(*tab_id, cx));
     }
 }
 
-pub fn add_tab(_: &mut AppRoot, _: &AddTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
+/// Tabs are app-wide, so their actions are handled globally.
+pub fn init(cx: &mut App) {
+    cx.on_action(add_tab);
+    cx.on_action(next_tab);
+    cx.on_action(prev_tab);
+    cx.on_action(close_tab);
+    cx.on_action(navigate_to);
+}
+
+fn add_tab(_: &AddTab, cx: &mut App) {
     cx.update_global::<AppState, _>(|state, cx| {
         let path = state.config.read(cx).start_folder();
         state.add_tab(path, cx);
     });
-
-    cx.notify();
 }
 
-pub fn next_tab(_: &mut AppRoot, _: &NextTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
-    cx.update_global::<AppState, ()>(|state, cx| {
-        let cur_id = state.curtab.read(cx);
-        let cur_idx = state.tabs
-            .iter()
-            .map(|tab| tab.read(cx))
-            .find_position(|t| t.id.eq(cur_id))
-            .unwrap();
-        let next_idx = (cur_idx.0 + 1) % state.tabs.len();
-        let next_id = state.tabs[next_idx].read(cx).id;
-        
-        state.curtab.update(cx, |index, cx| {
-            *index = next_id;
-            cx.notify();
-        });
-    });
-    
-    cx.notify();
+fn next_tab(_: &NextTab, cx: &mut App) {
+    cx.update_global::<AppState, _>(|state, cx| state.select_tab_by_offset(1, cx));
 }
 
-pub fn prev_tab(_: &mut AppRoot, _: &PrevTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
-    cx.update_global::<AppState, ()>(|state, cx| {
-        let cur_id = state.curtab.read(cx);
-        let cur_idx = state.tabs
-            .iter()
-            .map(|tab| tab.read(cx))
-            .find_position(|t| t.id.eq(cur_id))
-            .unwrap();
-        let prev_idx = if cur_idx.0 == 0 {
-            state.tabs.len() - 1
-        } else {
-            cur_idx.0 - 1
-        };
-        let prev_id = state.tabs[prev_idx].read(cx).id;
-        
-        state.curtab.update(cx, |index, cx| {
-            *index = prev_id;
-            cx.notify();
-        });
-    });
-    
-    cx.notify();
+fn prev_tab(_: &PrevTab, cx: &mut App) {
+    cx.update_global::<AppState, _>(|state, cx| state.select_tab_by_offset(-1, cx));
 }
 
-pub fn navigate_to(_: &mut AppRoot, action: &NavigateTo, _win: &mut Window, cx: &mut Context<AppRoot>) {
+fn navigate_to(action: &NavigateTo, cx: &mut App) {
     let tab = cx.get_cur_tab();
     let path = tab.read(cx).path().join(expand_home(&action.path));
     tab.update(cx, |tab, cx| tab.navigate_to(path, cx));
 }
 
 /// Closes the current tab (see `AppState::remove_tab`).
-pub fn close_tab(_: &mut AppRoot, _: &CloseTab, _win: &mut Window, cx: &mut Context<AppRoot>) {
+fn close_tab(_: &CloseTab, cx: &mut App) {
     cx.update_global::<AppState, _>(|state, cx| {
         let cur_id = *state.curtab.read(cx);
         state.remove_tab(&cur_id, cx);
     });
-
-    cx.notify();
 }

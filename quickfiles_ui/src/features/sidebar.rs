@@ -1,8 +1,12 @@
-use gpui::{Window, actions, prelude::*};
-use crate::{components::AppRoot, structs::AppState};
+use gpui::{App, BorrowAppContext, actions};
+use crate::structs::AppState;
 
 actions!(quickfiles, [ToggleSidebar]);
 
-pub fn toggle_sidebar(_: &mut AppRoot, _: &ToggleSidebar, _win: &mut Window, cx: &mut Context<AppRoot>) {
+pub fn init(cx: &mut App) {
+    cx.on_action(toggle_sidebar);
+}
+
+fn toggle_sidebar(_: &ToggleSidebar, cx: &mut App) {
     cx.update_global::<AppState, _>(|state, cx| state.toggle_sidebar(cx));
 }

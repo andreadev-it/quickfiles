@@ -67,10 +67,28 @@ impl AppState {
         if *self.curtab.read(cx) == *tab_id {
             // There were at least two tabs, so at least one is left
             let next_id = self.tabs.get(idx).or(self.tabs.last()).unwrap().read(cx).id;
-            self.curtab.update(cx, |id, cx| {
-                *id = next_id;
-                cx.notify();
-            });
+            self.set_cur_tab(next_id, cx);
+        }
+    }
+
+    pub fn set_cur_tab(&self, tab_id: Uuid, cx: &mut App) {
+        self.curtab.update(cx, |id, cx| {
+            *id = tab_id;
+            cx.notify();
+        });
+    }
+
+    /// Makes current the tab `offset` places after the current one (before
+    /// when negative), wrapping around at the ends of the list.
+    pub fn select_tab_by_offset(&self, offset: isize, cx: &mut App) {
+        let cur_id = *self.curtab.read(cx);
+        let Some(idx) = self.tabs.iter().position(|t| t.read(cx).id == cur_id) else {
+            return;
+        };
+        let target = (idx as isize + offset).rem_euclid(self.tabs.len() as isize) as usize;
+        if let Some(tab) = self.tabs.get(target) {
+            let target_id = tab.read(cx).id;
+            self.set_cur_tab(target_id, cx);
         }
     }
 

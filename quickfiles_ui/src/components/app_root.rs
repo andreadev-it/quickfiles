@@ -1,8 +1,6 @@
 use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
 use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::AppState};
-use crate::features::sidebar::toggle_sidebar;
-use crate::features::relative_numbers::toggle_relative_numbers;
-use crate::features::tabs::{TabExtension, add_tab, next_tab, prev_tab, close_tab, navigate_to};
+use crate::features::tabs::TabExtension;
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -22,6 +20,8 @@ impl AppRoot {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let sidebar_visible = cx.global::<AppState>().sidebar_visible.clone();
         cx.observe(&sidebar_visible, |_, _, cx| cx.notify()).detach();
+        // The list of tabs is not an entity: it changes through update_global
+        cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
 
         Self {
             sidebar_view: cx.new(Sidebar::new),
@@ -37,13 +37,6 @@ impl Render for AppRoot {
         
         div()
             .id("app")
-            .on_action(cx.listener(add_tab))
-            .on_action(cx.listener(next_tab))
-            .on_action(cx.listener(prev_tab))
-            .on_action(cx.listener(close_tab))
-            .on_action(cx.listener(navigate_to))
-            .on_action(cx.listener(toggle_sidebar))
-            .on_action(cx.listener(toggle_relative_numbers))
             .flex()
             .flex_col()
             .w_full()
