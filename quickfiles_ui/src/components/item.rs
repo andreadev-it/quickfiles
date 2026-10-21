@@ -1,5 +1,6 @@
 use gpui::{Div, ElementId, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
-use crate::{colors::{self, BACKGROUND_ACTIVE}, structs::{ItemType, QuickItem}};
+use quickfiles_core::files::{ItemType, QuickItem};
+use crate::colors::{self, BACKGROUND_ACTIVE};
 
 #[derive(IntoElement)]
 pub struct Item {

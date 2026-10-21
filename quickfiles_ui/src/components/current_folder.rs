@@ -5,8 +5,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
-use crate::structs::{AppState, PathCacheEntry, QuickItem, TabData, TabEvent};
-use crate::features::files::{load_dir, sort_items};
+use quickfiles_core::files::{QuickItem, load_dir};
+use crate::structs::{AppState, PathCacheEntry, TabData, TabEvent};
+use crate::features::files::sort_items;
 use crate::features::tabs::TabExtension;
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
@@ -261,7 +262,9 @@ impl CurrentFolder {
 
     fn go_bottom(&mut self, _: &GoToBottom, _: &mut Window, cx: &mut Context<Self>) {
         let last = self.items.read(cx).len();
-        self.select_index(last-1, cx);
+        if last > 0 {
+            self.select_index(last-1, cx);
+        }
     }
 
     fn scroll_half_page_down(&mut self, _: &ScrollHalfPageDown, _: &mut Window, cx: &mut Context<Self>) {

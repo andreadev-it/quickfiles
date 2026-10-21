@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use gpui::{App, ElementId, Entity, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
-use crate::{components::item::item, structs::QuickItem};
+use quickfiles_core::files::QuickItem;
+use crate::components::item::item;
 
 #[derive(Clone, Debug)]
 pub struct ItemClickedEvent {

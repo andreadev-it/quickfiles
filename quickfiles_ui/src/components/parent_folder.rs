@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 use gpui::{App, Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
-use crate::structs::{AppState, QuickItem, TabData, TabEvent};
-use crate::features::files::{load_dir, sort_items};
+use quickfiles_core::files::{QuickItem, load_dir};
+use crate::structs::{AppState, TabData, TabEvent};
+use crate::features::files::sort_items;
 use crate::features::tabs::TabExtension;
 
 pub struct ParentFolder {

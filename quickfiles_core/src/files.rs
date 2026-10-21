@@ -1,7 +1,11 @@
+//! The items of a folder, as read from disk.
+
 use std::borrow::Cow;
-use std::fs::DirEntry;
-use std::path::PathBuf;
+use std::fs::{self, DirEntry};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemType {
@@ -54,4 +58,37 @@ impl From<DirEntry> for QuickItem {
             created: metadata.as_ref().and_then(|meta| meta.created().ok()),
         }
     }
+}
+
+#[derive(Debug, Error)]
+pub enum LoadDirError {
+    #[error("Permission denied")]
+    PermissionDenied,
+    #[error("Not found")]
+    NotFound,
+    #[error("Not a directory")]
+    NotADirectory,
+    #[error("{0}")]
+    Io(io::Error)
+}
+
+impl From<io::Error> for LoadDirError {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            ErrorKind::PermissionDenied => Self::PermissionDenied,
+            ErrorKind::NotFound => Self::NotFound,
+            ErrorKind::NotADirectory => Self::NotADirectory,
+            _ => Self::Io(e)
+        }
+    }
+}
+
+/// Reads the content of a directory, unsorted: see `sort_items`.
+/// Entries that cannot be read are skipped, so that a single bad entry
+/// doesn't prevent the rest of the folder from being shown.
+pub fn load_dir(path: &Path) -> Result<Vec<QuickItem>, LoadDirError> {
+    Ok(fs::read_dir(path)?
+        .filter_map(|entry| entry.ok())
+        .map(QuickItem::from)
+        .collect())
 }

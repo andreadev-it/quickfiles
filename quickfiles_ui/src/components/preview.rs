@@ -3,9 +3,10 @@ use gpui::{App, Entity, FontWeight, Render, Subscription, UniformListScrollHandl
 use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
-use crate::features::files::{load_dir, sort_items};
+use quickfiles_core::files::{QuickItem, load_dir};
+use crate::features::files::sort_items;
 use crate::features::tabs::TabExtension;
-use crate::structs::{AppState, QuickItem, TabEvent};
+use crate::structs::{AppState, TabEvent};
 
 /// What the preview shows for the selected item.
 enum PreviewContent {
