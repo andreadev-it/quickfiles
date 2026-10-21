@@ -25,7 +25,7 @@ impl AppRoot {
 
         Self {
             sidebar_view: cx.new(Sidebar::new),
-            tablayout_view: cx.new(|cx| TabLayout::new(cx)),
+            tablayout_view: cx.new(TabLayout::new),
             statusbar_view: cx.new(StatusBar::new),
         }
     }

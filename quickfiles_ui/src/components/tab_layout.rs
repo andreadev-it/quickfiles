@@ -1,8 +1,8 @@
 use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
 
-use crate::components::current_folder::{CurrentFolder, current_folder_view};
-use crate::components::preview::{Preview, preview_view};
-use crate::components::parent_folder::{ParentFolder, parent_folder_view};
+use crate::components::current_folder::CurrentFolder;
+use crate::components::preview::Preview;
+use crate::components::parent_folder::ParentFolder;
 use crate::{components::breadcrumbs::breadcrumbs, structs::AppState};
 use crate::features::tabs::TabExtension;
 
@@ -13,13 +13,27 @@ pub struct TabLayout {
 }
 
 impl TabLayout {
-    pub fn new(cx: &mut App) -> Self {
-        let cur_folder_view = current_folder_view(cx);
+    /// Shows the current tab, following it when it changes: the panels show
+    /// the tab they are given and don't look for the current one themselves.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let cur_tab_id = cx.global::<AppState>().curtab.clone();
+        cx.observe(&cur_tab_id, |this: &mut TabLayout, _, cx| this.show_cur_tab(cx)).detach();
+
+        let tab = cx.get_cur_tab();
+        let cur_folder_view = cx.new(|cx| CurrentFolder::new(tab.clone(), cx));
         TabLayout {
-            preview_view: preview_view(&cur_folder_view, cx),
+            preview_view: cx.new(|cx| Preview::new(tab.clone(), &cur_folder_view, cx)),
+            parent_folder_view: cx.new(|cx| ParentFolder::new(tab, cx)),
             cur_folder_view,
-            parent_folder_view: parent_folder_view(cx),
         }
+    }
+
+    fn show_cur_tab(&mut self, cx: &mut Context<Self>) {
+        let tab = cx.get_cur_tab();
+        self.cur_folder_view.update(cx, |view, cx| view.set_tab(tab.clone(), cx));
+        self.parent_folder_view.update(cx, |view, cx| view.set_tab(tab.clone(), cx));
+        self.preview_view.update(cx, |view, cx| view.set_tab(tab, cx));
+        cx.notify();
     }
 }
 

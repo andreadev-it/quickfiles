@@ -5,8 +5,7 @@ use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
 use crate::features::files::sort_items;
-use crate::features::tabs::TabExtension;
-use crate::structs::{AppState, Folder, FolderContent, TabEvent, load_folder};
+use crate::structs::{Folder, FolderContent, TabData, TabEvent, load_folder};
 
 /// What the preview shows for the selected item.
 enum PreviewContent {
@@ -29,36 +28,49 @@ enum PreviewContent {
 pub struct Preview {
     content: PreviewContent,
     scroll_handle: UniformListScrollHandle,
-    /// Subscription to the current tab, for its sort order
-    tab_sub: Option<Subscription>,
+    /// The tab shown, whose sort order applies to the shown folder
+    tab: Entity<TabData>,
+    tab_sub: Subscription,
 }
 
 impl Preview {
-    pub fn new() -> Self {
-        Self {
+    /// Shows the item selected in `cur_folder`, which shows `tab`.
+    pub fn new(tab: Entity<TabData>, cur_folder: &Entity<CurrentFolder>, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(cur_folder, |this: &mut Preview, _, evt: &SelectedItemChanged, cx| {
+            this.show(evt.0.clone(), cx);
+        }).detach();
+
+        let mut view = Self {
             content: PreviewContent::Nothing,
             scroll_handle: UniformListScrollHandle::new(),
-            tab_sub: None,
-        }
+            tab_sub: cx.subscribe(&tab, Self::on_tab_event),
+            tab,
+        };
+        // The current folder may have selected its item already: show it now
+        let selected = cur_folder.read(cx).selected_item(cx);
+        view.show(selected, cx);
+        view
     }
 
-    // Follows the current tab, whose sort order applies to the shown folder.
-    // Replacing the subscription drops the one on the previous tab.
-    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
-        let tab = cx.get_cur_tab();
+    /// Shows `tab` instead of the current one. Replacing the subscription
+    /// drops the one on the previous tab.
+    pub fn set_tab(&mut self, tab: Entity<TabData>, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
         self.rebuild_items(cx);
-        self.tab_sub = Some(cx.subscribe(&tab, |this: &mut Preview, _, evt, cx| {
-            if *evt == TabEvent::SortChanged {
-                this.rebuild_items(cx);
-            }
-        }));
+    }
+
+    fn on_tab_event(&mut self, _: Entity<TabData>, evt: &TabEvent, cx: &mut Context<Self>) {
+        if *evt == TabEvent::SortChanged {
+            self.rebuild_items(cx);
+        }
     }
 
     /// Rebuilds the items of the shown folder in the current tab's order.
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
         if let PreviewContent::Folder { folder, items, .. } = &self.content {
             let mut sorted = folder.read(cx).items().to_vec();
-            sort_items(&mut sorted, &cx.get_cur_tab().read(cx).sort());
+            sort_items(&mut sorted, &self.tab.read(cx).sort());
             items.update(cx, |items, _| *items = sorted);
             cx.notify();
         }
@@ -117,7 +129,7 @@ impl Render for Preview {
                 }
                 // While loading the folder is not empty yet
                 let is_empty = matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty());
-                let selection = cx.get_cur_tab().read(cx).selection().clone();
+                let selection = self.tab.read(cx).selection().clone();
 
                 panel.when(is_empty, |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("This folder is empty")
@@ -130,27 +142,4 @@ impl Render for Preview {
             }
         }
     }
-}
-
-/// Creates the preview of the item selected in `cur_folder`, and keeps it updated.
-pub fn preview_view(cur_folder: &Entity<CurrentFolder>, cx: &mut App) -> Entity<Preview> {
-    cx.new(|cx| {
-        let mut view = Preview::new();
-        view.watch_cur_tab(cx);
-
-        // The current folder may have selected its item already: show it now
-        let selected = cur_folder.read(cx).selected_item(cx);
-        view.show(selected, cx);
-
-        cx.subscribe(cur_folder, |this: &mut Preview, _, evt: &SelectedItemChanged, cx| {
-            this.show(evt.0.clone(), cx);
-        }).detach();
-
-        let cur_tab_id = cx.global::<AppState>().curtab.clone();
-        cx.observe(&cur_tab_id, |this: &mut Preview, _, cx| {
-            this.watch_cur_tab(cx);
-        }).detach();
-
-        view
-    })
 }

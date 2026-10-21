@@ -1,10 +1,9 @@
 use std::path::Path;
-use gpui::{App, Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
+use gpui::{Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{AppState, Folder, TabData, TabEvent, load_folder};
+use crate::structs::{Folder, TabData, TabEvent, load_folder};
 use crate::features::files::sort_items;
-use crate::features::tabs::TabExtension;
 
 pub struct ParentFolder {
     /// The parent of the tab's folder, with the subscription redrawing the
@@ -22,9 +21,8 @@ pub struct ParentFolder {
 }
 
 impl ParentFolder {
-    /// Shows the parent folder of the current tab.
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let tab = cx.get_cur_tab();
+    /// Shows the parent of the folder of `tab`.
+    pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             parent: None,
             items: cx.new(|_| vec![]),
@@ -38,8 +36,10 @@ impl ParentFolder {
         view
     }
 
-    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
-        self.tab = cx.get_cur_tab();
+    /// Shows `tab` instead of the current one. Replacing the subscription
+    /// drops the one on the previous tab.
+    pub fn set_tab(&mut self, tab: Entity<TabData>, cx: &mut Context<Self>) {
+        self.tab = tab;
         self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
         self.on_path_changed(cx);
     }
@@ -104,8 +104,9 @@ impl ParentFolder {
 
 impl Render for ParentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selection = cx.get_cur_tab().read(cx).selection().clone();
-        
+        let selection = self.tab.read(cx).selection().clone();
+        let tab = self.tab.clone();
+
         div()
             .flex()
             .flex_col()
@@ -116,9 +117,8 @@ impl Render for ParentFolder {
                     .selection(selection)
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
-                        |evt, _, cx| {
+                        move |evt, _, cx| {
                             if evt.item.is_dir() {
-                                let tab = cx.get_cur_tab();
                                 tab.update(cx, |tab, cx| tab.navigate_to(evt.item.path, cx))
                             }
                         })
@@ -130,18 +130,4 @@ impl Render for ParentFolder {
 fn current_position(items: &[QuickItem], path: &Path) -> Option<usize> {
     let name = path.file_name()?.to_string_lossy();
     items.iter().position(|item| item.file_name() == name)
-}
-
-pub fn parent_folder_view(cx: &mut App) -> Entity<ParentFolder> {
-    cx.new(|cx| {
-        let view = ParentFolder::new(cx);
-
-        // check for changes in tab
-        let cur_tab_id = cx.global::<AppState>().curtab.clone();
-        cx.observe(&cur_tab_id, |this: &mut ParentFolder, _, cx| {
-            this.watch_cur_tab(cx);
-        }).detach();
-
-        view
-    })
 }

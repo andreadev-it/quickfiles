@@ -8,7 +8,6 @@ use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset,
 use quickfiles_core::files::QuickItem;
 use crate::structs::{AppState, Folder, FolderContent, PathCacheEntry, TabData, TabEvent, load_folder};
 use crate::features::files::sort_items;
-use crate::features::tabs::TabExtension;
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
 
@@ -103,8 +102,10 @@ pub struct CurrentFolder {
 impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
 
 impl CurrentFolder {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let tab = cx.get_cur_tab();
+    pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
+        let relative_numbers = cx.global::<AppState>().relative_numbers.clone();
+        cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
+
         let path = tab.read(cx).path();
         let folder = load_folder(path.clone(), cx);
         let mut view = Self {
@@ -121,12 +122,10 @@ impl CurrentFolder {
         view
     }
 
-    // Follows the current tab: loads its path and subscribes to its events.
-    // Replacing the subscription drops the one on the previous tab.
-    fn watch_cur_tab(&mut self, cx: &mut Context<Self>) {
+    pub fn set_tab(&mut self, tab: Entity<TabData>, cx: &mut Context<Self>) {
         // remember where we were in the tab we are leaving
         self.update_path_cache(cx);
-        self.tab = cx.get_cur_tab();
+        self.tab = tab;
         self.tab_sub = cx.subscribe(&self.tab, Self::on_tab_event);
         self.on_path_changed(self.tab.read(cx).path(), cx);
     }
@@ -392,7 +391,8 @@ impl Focusable for CurrentFolder {
 impl Render for CurrentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
-        let selection = cx.get_cur_tab().read(cx).selection().clone();
+        let selection = self.tab.read(cx).selection().clone();
+        let tab = self.tab.clone();
         let folder = self.folder.read(cx);
         // While loading the folder is neither empty nor failed
         let is_empty = matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty());
@@ -445,7 +445,6 @@ impl Render for CurrentFolder {
                     .on_item_clicked(
                         move |evt, _, cx| {
                             if evt.item.is_dir() {
-                                let tab = cx.get_cur_tab();
                                 tab.update(cx, |tab, cx| tab.navigate_to(evt.item.path, cx))
                             } else {
                                 view.update(cx, |this, cx| this.select_index(evt.index, cx));
@@ -464,21 +463,4 @@ fn open_path(path: &Path, with: Option<String>) {
     if let Err(e) = result {
         eprintln!("Could not open {}: {}", path.display(), e);
     }
-}
-
-pub fn current_folder_view(cx: &mut App) -> Entity<CurrentFolder> {
-    cx.new(|cx| {
-        let view = CurrentFolder::new(cx);
-
-        // check for changes in tab
-        let cur_tab_id = cx.global::<AppState>().curtab.clone();
-        cx.observe(&cur_tab_id, |this: &mut CurrentFolder, _, cx| {
-            this.watch_cur_tab(cx);
-        }).detach();
-
-        let relative_numbers = cx.global::<AppState>().relative_numbers.clone();
-        cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
-
-        view
-    })
 }
