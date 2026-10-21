@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
-use gpui::{App, AppContext, Context, Entity};
+use gpui::{App, AppContext, Context, Entity, EventEmitter};
 use quickfiles_core::files::{LoadDirError, QuickItem};
-use quickfiles_core::storage::{LocalFs, Storage};
+use crate::daemon::{self, ListDirResult};
 
 pub enum FolderContent {
     /// Not read yet: with the daemon, while waiting for its answer
@@ -11,12 +11,21 @@ pub enum FolderContent {
     Failed(LoadDirError),
 }
 
+pub enum FolderEvent {
+    /// The first content arrived: the panels can restore the selection and scroll they remember
+    Loaded,
+    /// The content was read again
+    Changed,
+}
+
 /// The content of a folder on disk. It only holds data: how the items are
 /// shown, sort order included, is up to the panels.
 pub struct Folder {
     path: PathBuf,
     content: FolderContent,
 }
+
+impl EventEmitter<FolderEvent> for Folder {}
 
 impl Folder {
     pub fn path(&self) -> &Path {
@@ -42,22 +51,39 @@ impl Folder {
         }
     }
 
-    pub fn reload(&mut self, cx: &mut Context<Self>) {
-        self.content = read_content(&self.path);
+    fn set_content(&mut self, result: ListDirResult, cx: &mut Context<Self>) {
+        let event = match self.content {
+            FolderContent::Loading => FolderEvent::Loaded,
+            FolderContent::Loaded(_) | FolderContent::Failed(_) => FolderEvent::Changed,
+        };
+        self.content = match result {
+            Ok(items) => FolderContent::Loaded(items),
+            Err(error) => FolderContent::Failed(error),
+        };
+        cx.emit(event);
         cx.notify();
     }
 }
 
-/// Reads the folder at `path`. Today the read is synchronous; with the daemon
-/// the folder will start as `Loading` and notify when its content arrives.
+/// Reads the folder at `path`: it starts as `Loading`, and emits `Loaded`
+/// when the content arrives from the daemon.
 pub fn load_folder(path: PathBuf, cx: &mut App) -> Entity<Folder> {
-    let content = read_content(&path);
-    cx.new(|_| Folder { path, content })
+    let folder = cx.new(|_| Folder { path, content: FolderContent::Loading });
+    request_content(&folder, cx);
+    folder
 }
 
-fn read_content(path: &Path) -> FolderContent {
-    match LocalFs.list_dir(path) {
-        Ok(items) => FolderContent::Loaded(items),
-        Err(error) => FolderContent::Failed(error),
-    }
+/// Reads the folder again, keeping the current content until the new one
+/// arrives; then it emits `Changed`.
+pub fn reload_folder(folder: &Entity<Folder>, cx: &mut App) {
+    request_content(folder, cx);
+}
+
+fn request_content(folder: &Entity<Folder>, cx: &mut App) {
+    let path = folder.read(cx).path.clone();
+    let folder = folder.downgrade();
+    daemon::list_dir(path, move |result, cx| {
+        // The folder is gone if no panel shows it anymore
+        let _ = folder.update(cx, |folder, cx| folder.set_content(result, cx));
+    }, cx);
 }

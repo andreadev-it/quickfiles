@@ -1,7 +1,7 @@
 use std::path::{self, PathBuf};
 use clap::Parser;
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size, Focusable};
-use quickfiles_ui::features;
+use quickfiles_ui::{daemon, features};
 use quickfiles_ui::input;
 use quickfiles_ui::assets::Assets;
 use quickfiles_ui::components::AppRoot;
@@ -37,6 +37,7 @@ fn main() {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             input::init(cx);
+            daemon::init(cx);
             features::init(cx);
 
             let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);

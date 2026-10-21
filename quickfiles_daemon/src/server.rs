@@ -8,10 +8,15 @@ use quickfiles_core::protocol::{ProtocolError, Request, receive, send, socket_na
 use quickfiles_core::storage::LocalFs;
 use crate::handlers;
 
-const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+// In development a rebuilt UI must not find the old daemon still running
+const IDLE_TIMEOUT: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(1)
+} else {
+    Duration::from_secs(60)
+};
 const ACCEPT_INTERVAL: Duration = Duration::from_millis(200);
 
-/// Answers the clients until none has been connected for a minute. Returns at
+/// Answers the clients until none has been connected for a while (a minute in release). Returns at
 /// once when a daemon of the same version is already running.
 pub fn run() -> io::Result<()> {
     serve(socket_name()?, IDLE_TIMEOUT)

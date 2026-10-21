@@ -2,7 +2,7 @@ use std::path::Path;
 use gpui::{Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{Folder, TabData, TabEvent, load_folder};
+use crate::structs::{Folder, FolderEvent, TabData, TabEvent, load_folder};
 use crate::features::files::sort_items;
 
 pub struct ParentFolder {
@@ -46,17 +46,17 @@ impl ParentFolder {
         let path = self.tab.read(cx).path();
         self.parent = path.parent().map(|parent| {
             let folder = load_folder(parent.to_path_buf(), cx);
-            let subscription = cx.observe(&folder, |this, _, cx| this.rebuild_items(cx));
+            let subscription = cx.subscribe(&folder, Self::on_folder_event);
             (folder, subscription)
         });
         self.rebuild_items(cx);
+    }
 
-        // The path cache entry of the parent folder may be saved by CurrentFolder while
-        // handling this same event, so it is read once every subscriber is done.
-        let view = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let _ = view.update(cx, |this, cx| this.restore_scroll(cx));
-        });
+    fn on_folder_event(&mut self, _: Entity<Folder>, event: &FolderEvent, cx: &mut Context<Self>) {
+        self.rebuild_items(cx);
+        if let FolderEvent::Loaded = event {
+            self.restore_scroll(cx);
+        }
     }
 
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {

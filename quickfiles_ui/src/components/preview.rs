@@ -5,7 +5,7 @@ use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
 use crate::features::files::sort_items;
-use crate::structs::{Folder, FolderContent, TabData, TabEvent, load_folder};
+use crate::structs::{Folder, FolderContent, FolderEvent, TabData, TabEvent, load_folder};
 
 /// What the preview shows for the selected item.
 enum PreviewContent {
@@ -82,7 +82,7 @@ impl Preview {
                 set_scroll_offset(&self.scroll_handle, px(0.0));
                 let folder = load_folder(path, cx);
                 PreviewContent::Folder {
-                    _folder_sub: cx.observe(&folder, |this: &mut Preview, _, cx| this.rebuild_items(cx)),
+                    _folder_sub: cx.subscribe(&folder, |this: &mut Preview, _, _: &FolderEvent, cx| this.rebuild_items(cx)),
                     folder,
                     items: cx.new(|_| vec![]),
                 }

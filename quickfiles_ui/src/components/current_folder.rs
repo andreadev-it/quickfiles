@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::colors;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{AppState, Folder, FolderContent, PathCacheEntry, TabData, TabEvent, load_folder};
+use crate::structs::{AppState, Folder, FolderContent, FolderEvent, PathCacheEntry, TabData, TabEvent, load_folder, reload_folder};
 use crate::features::files::sort_items;
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
@@ -104,7 +104,7 @@ impl CurrentFolder {
         let path = tab.read(cx).path();
         let folder = load_folder(path.clone(), cx);
         let mut view = Self {
-            folder_sub: cx.observe(&folder, Self::on_folder_changed),
+            folder_sub: cx.subscribe(&folder, Self::on_folder_event),
             folder,
             items: cx.new(|_| vec![]),
             current: None,
@@ -113,7 +113,7 @@ impl CurrentFolder {
             scroll_handle: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle()
         };
-        view.show_folder(cx);
+        view.rebuild_items(cx);
         view
     }
 
@@ -143,20 +143,18 @@ impl CurrentFolder {
 
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.folder = load_folder(path, cx);
-        self.folder_sub = cx.observe(&self.folder, Self::on_folder_changed);
-        self.show_folder(cx);
-    }
-
-    fn show_folder(&mut self, cx: &mut Context<Self>) {
-        // sync_selection then scrolls only if the selected item is not visible
-        let offset = self.tab.read(cx).path_cache_entry(self.folder.read(cx).path())
-            .map(|entry| entry.scroll_offset)
-            .unwrap_or_default();
-        set_scroll_offset(&self.scroll_handle, offset);
+        self.folder_sub = cx.subscribe(&self.folder, Self::on_folder_event);
         self.rebuild_items(cx);
     }
 
-    fn on_folder_changed(&mut self, _: Entity<Folder>, cx: &mut Context<Self>) {
+    fn on_folder_event(&mut self, folder: Entity<Folder>, event: &FolderEvent, cx: &mut Context<Self>) {
+        if let FolderEvent::Loaded = event {
+            // sync_selection then scrolls only if the selected item is not visible
+            let offset = self.tab.read(cx).path_cache_entry(folder.read(cx).path())
+                .map(|entry| entry.scroll_offset)
+                .unwrap_or_default();
+            set_scroll_offset(&self.scroll_handle, offset);
+        }
         self.rebuild_items(cx);
     }
 
@@ -170,6 +168,10 @@ impl CurrentFolder {
 
     /// Saves selection and scroll of the loaded folder in the tab's path cache.
     fn update_path_cache(&self, cx: &mut Context<Self>) {
+        // Nothing shown yet: the entry remembered from the last visit stays
+        if let FolderContent::Loading = self.folder.read(cx).content() {
+            return;
+        }
         let path = self.folder.read(cx).path().to_path_buf();
         let entry = PathCacheEntry {
             selected: self.current
@@ -196,6 +198,12 @@ impl CurrentFolder {
     /// Looks up the tab's selected item in the loaded items. If it is missing,
     /// falls back to the first item and writes it back to the tab.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        // Without items the fallback would replace the selection the tab remembers
+        if let FolderContent::Loading = self.folder.read(cx).content() {
+            self.current = None;
+            self.emit_selected_item(cx);
+            return;
+        }
         let tab = self.tab.clone();
         let selected = tab.read(cx).selected();
         let items = self.items.read(cx);
@@ -350,7 +358,7 @@ impl CurrentFolder {
     /// Reads the current folder again from disk, keeping selection and scroll.
     fn refresh_folder(&mut self, _: &RefreshFolder, _: &mut Window, cx: &mut Context<Self>) {
         self.update_path_cache(cx);
-        self.folder.update(cx, |folder, cx| folder.reload(cx));
+        reload_folder(&self.folder, cx);
     }
 
     /// Navigates into the selected folder, or opens the selected file
