@@ -1,19 +1,20 @@
 use std::borrow::Cow;
-use std::fs::{self, DirEntry};
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::SystemTime;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ItemType {
     File,
     Directory
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickItem {
     /// Full path of the item
+    #[serde(with = "crate::paths::native")]
     pub path: PathBuf,
     pub item_type: ItemType,
     /// Size in bytes; for folders it is not the size of their content
@@ -43,22 +44,7 @@ impl QuickItem {
     }
 }
 
-impl From<DirEntry> for QuickItem {
-    /// Unreadable metadata leave the item as an empty file without dates.
-    fn from(value: DirEntry) -> Self {
-        let metadata = value.metadata().ok();
-        let is_dir = metadata.as_ref().is_some_and(|meta| meta.is_dir());
-        Self {
-            path: value.path(),
-            item_type: if is_dir { ItemType::Directory } else { ItemType::File },
-            size: metadata.as_ref().map(|meta| meta.len()).unwrap_or_default(),
-            modified: metadata.as_ref().and_then(|meta| meta.modified().ok()),
-            created: metadata.as_ref().and_then(|meta| meta.created().ok()),
-        }
-    }
-}
-
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Serialize, Deserialize)]
 pub enum LoadDirError {
     #[error("Permission denied")]
     PermissionDenied,
@@ -66,8 +52,9 @@ pub enum LoadDirError {
     NotFound,
     #[error("Not a directory")]
     NotADirectory,
+    /// Any other error, as its message: an `io::Error` can't cross the daemon's socket
     #[error("{0}")]
-    Io(io::Error)
+    Io(String)
 }
 
 impl From<io::Error> for LoadDirError {
@@ -76,17 +63,7 @@ impl From<io::Error> for LoadDirError {
             ErrorKind::PermissionDenied => Self::PermissionDenied,
             ErrorKind::NotFound => Self::NotFound,
             ErrorKind::NotADirectory => Self::NotADirectory,
-            _ => Self::Io(e)
+            _ => Self::Io(e.to_string())
         }
     }
-}
-
-/// Reads the content of a directory, unsorted: see `sort_items`.
-/// Entries that cannot be read are skipped, so that a single bad entry
-/// doesn't prevent the rest of the folder from being shown.
-pub fn load_dir(path: &Path) -> Result<Vec<QuickItem>, LoadDirError> {
-    Ok(fs::read_dir(path)?
-        .filter_map(|entry| entry.ok())
-        .map(QuickItem::from)
-        .collect())
 }

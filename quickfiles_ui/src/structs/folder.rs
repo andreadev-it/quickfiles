@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use gpui::{App, AppContext, Context, Entity};
-use quickfiles_core::files::{LoadDirError, QuickItem, load_dir};
+use quickfiles_core::files::{LoadDirError, QuickItem};
+use quickfiles_core::storage::{LocalFs, Storage};
 
 pub enum FolderContent {
     /// Not read yet: with the daemon, while waiting for its answer
@@ -55,7 +56,7 @@ pub fn load_folder(path: PathBuf, cx: &mut App) -> Entity<Folder> {
 }
 
 fn read_content(path: &Path) -> FolderContent {
-    match load_dir(path) {
+    match LocalFs.list_dir(path) {
         Ok(items) => FolderContent::Loaded(items),
         Err(error) => FolderContent::Failed(error),
     }

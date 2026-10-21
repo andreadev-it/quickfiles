@@ -22,3 +22,38 @@ pub fn expand_home(path: &str) -> PathBuf {
         _ => PathBuf::from(path),
     }
 }
+
+/// Serializes a path as its native bytes, for `#[serde(with = "...")]`: unlike
+/// the default, which accepts only UTF-8, it keeps every file name. The bytes
+/// are those of the platform, fine since UI and daemon share the machine.
+pub mod native {
+    use std::path::{Path, PathBuf};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[cfg(unix)]
+    pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().serialize(serializer)
+    }
+
+    #[cfg(unix)]
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
+        use std::os::unix::ffi::OsStringExt;
+        let bytes = Vec::<u8>::deserialize(deserializer)?;
+        Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+    }
+
+    // Windows paths are UTF-16, possibly with unpaired surrogates
+    #[cfg(windows)]
+    pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str().encode_wide().collect::<Vec<u16>>().serialize(serializer)
+    }
+
+    #[cfg(windows)]
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
+        use std::os::windows::ffi::OsStringExt;
+        let units = Vec::<u16>::deserialize(deserializer)?;
+        Ok(PathBuf::from(std::ffi::OsString::from_wide(&units)))
+    }
+}
