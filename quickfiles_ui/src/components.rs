@@ -27,3 +27,6 @@ pub use markers_panel::MarkersPanel;
 pub use devices_panel::DevicesPanel;
 pub use sidebar_section::SidebarSection;
 pub use key_hint::KeyHint;
+
+/// Callback of a component event, like a click on one of its rows.
+pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

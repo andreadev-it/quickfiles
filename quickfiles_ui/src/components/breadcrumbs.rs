@@ -1,20 +1,18 @@
 use std::{path::{Path, PathBuf}, sync::Arc};
 use gpui::{App, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px};
 use itertools::Itertools;
-use crate::{colors, components::crumb::crumb};
+use crate::{colors, components::{EventHandler, crumb::crumb}};
 
 #[derive(Clone, Debug)]
 pub struct CrumbClickedEvent {
     pub path: PathBuf
 }
 
-type CrumbClickedEvHandler = Arc<dyn Fn(CrumbClickedEvent, &mut Window, &mut App) + 'static>;
-
 #[derive(IntoElement)]
 pub struct Breadcrumbs {
     div: Stateful<Div>,
     crumbs: Vec<(PathBuf, SharedString, bool)>,
-    on_crumb_clicked: Option<CrumbClickedEvHandler>
+    on_crumb_clicked: Option<EventHandler<CrumbClickedEvent>>
 }
 
 impl InteractiveElement for Breadcrumbs {

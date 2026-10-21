@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui::{App, ElementId, Entity, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use quickfiles_core::files::QuickItem;
+use crate::components::EventHandler;
 use crate::components::item::item;
 
 #[derive(Clone, Debug)]
@@ -12,8 +13,6 @@ pub struct ItemClickedEvent {
     pub item: QuickItem,
     pub index: usize
 }
-
-type ItemClickedEvHandler = Arc<dyn Fn(ItemClickedEvent, &mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct ItemList {
@@ -24,7 +23,7 @@ pub struct ItemList {
     selection: BTreeSet<PathBuf>,
     relative_numbers: bool,
     scroll_handle: Option<UniformListScrollHandle>,
-    on_item_clicked: Option<ItemClickedEvHandler>
+    on_item_clicked: Option<EventHandler<ItemClickedEvent>>
 }
 
 impl ItemList {

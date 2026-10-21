@@ -1,21 +1,19 @@
 use std::sync::Arc;
 use gpui::{App, Div, ElementId, Entity, InteractiveElement, Interactivity, IntoElement, MouseButton, RenderOnce, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px};
 use uuid::Uuid;
-use crate::{colors, structs::TabData};
+use crate::{colors, components::EventHandler, structs::TabData};
 
 #[derive(Clone, Debug)]
 pub struct TabClickedEvent {
     pub id: Uuid
 }
 
-type TabClickedEvHandler = Arc<dyn Fn(TabClickedEvent, &mut Window, &mut App) + 'static>;
-
 #[derive(IntoElement)]
 pub struct TabList {
     div: Stateful<Div>,
     tabs: Vec<Entity<TabData>>,
     cur_tab_id: Uuid,
-    on_tab_clicked: Option<TabClickedEvHandler>
+    on_tab_clicked: Option<EventHandler<TabClickedEvent>>
 }
 
 impl Styled for TabList {
