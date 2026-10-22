@@ -1,15 +1,16 @@
 use std::path::PathBuf;
 use quickfiles_core::config::Config;
-use quickfiles_core::devices::{Device, list_devices};
+use quickfiles_core::devices::Device;
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
+use crate::daemon;
 use crate::structs::{Markers, TabData};
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
     pub curtab: Entity<Uuid>,
     pub markers: Entity<Markers>,
-    /// The mounted disks, read again each time the sidebar is shown
+    /// The mounted disks, asked to the daemon at startup and each time the sidebar is shown
     pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
@@ -23,12 +24,14 @@ impl AppState {
     pub fn new(config: Config, folder: PathBuf, cx: &mut App) -> Self {
         let tab = cx.new(|_| TabData::new(folder, config.sort));
         let id = tab.read(cx).id();
-        
+        let devices = cx.new(|_| Vec::new());
+        refresh_devices(&devices, cx);
+
         Self {
             tabs: vec![tab],
             curtab: cx.new(|_| id),
             markers: cx.new(|_| Markers::load()),
-            devices: cx.new(|_| list_devices()),
+            devices,
             sidebar_visible: cx.new(|_| config.sidebar.visible),
             relative_numbers: cx.new(|_| config.relative_numbers),
             config: cx.new(|_| config),
@@ -99,10 +102,7 @@ impl AppState {
         });
         // Disks change while the app runs
         if visible {
-            self.devices.update(cx, |devices, cx| {
-                *devices = list_devices();
-                cx.notify();
-            });
+            refresh_devices(&self.devices, cx);
         }
     }
 
@@ -112,4 +112,14 @@ impl AppState {
             cx.notify();
         })
     }
+}
+
+fn refresh_devices(devices: &Entity<Vec<Device>>, cx: &mut App) {
+    let devices = devices.downgrade();
+    daemon::list_devices(move |list, cx| {
+        let _ = devices.update(cx, |devices, cx| {
+            *devices = list;
+            cx.notify();
+        });
+    }, cx);
 }

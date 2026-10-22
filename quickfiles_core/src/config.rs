@@ -32,6 +32,7 @@ pub struct Config {
     pub selection: SelectionConfig,
     /// Initial sort order of every new tab
     pub sort: SortOrder,
+    pub delete_mode: DeleteMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +56,17 @@ pub struct SelectionConfig {
     /// different folders can be selected together. When false, leaving a
     /// folder clears the selection.
     pub keep_across_folders: bool,
+}
+
+/// What deleting an item does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeleteMode {
+    /// Moves it to the system's trash, where it can be recovered
+    #[default]
+    Trash,
+    /// Deletes it for good
+    Permanent,
 }
 
 /// What the items of a folder are sorted by.
@@ -99,6 +111,7 @@ impl Default for Config {
             markers: MarkersConfig::default(),
             selection: SelectionConfig::default(),
             sort: SortOrder::default(),
+            delete_mode: DeleteMode::default(),
         }
     }
 }

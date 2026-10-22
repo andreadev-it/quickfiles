@@ -47,6 +47,7 @@
         "s c": ["current_folder::SortBy", { "key": "created" }],
         "s t": ["current_folder::SortBy", { "key": "extension" }],
         "s r": "current_folder::ToggleSortReverse",
-        "s d": "current_folder::ToggleDirectoriesFirst"
+        "s d": "current_folder::ToggleDirectoriesFirst",
+        "delete": "current_folder::Delete"
     }
 }

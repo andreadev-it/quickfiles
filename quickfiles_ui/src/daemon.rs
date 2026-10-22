@@ -1,6 +1,6 @@
-//! The connection to the daemon, which reads the folders for the UI. The
-//! daemon is started when it isn't running; when it can't be reached, the
-//! folders are read locally, so the UI keeps working without it.
+//! The connection to the daemon, which reads and changes the files for the UI:
+//! the UI never touches them itself. The daemon is started when it isn't
+//! running; when it can't be reached, every request fails.
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, ErrorKind};
@@ -10,27 +10,39 @@ use std::thread;
 use std::time::{Duration, Instant};
 use gpui::{App, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
-use quickfiles_core::files::{LoadDirError, QuickItem};
+use quickfiles_core::config::DeleteMode;
+use quickfiles_core::devices::Device;
+use quickfiles_core::files::{FileOpError, LoadDirError, QuickItem};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
-use quickfiles_core::storage::{LocalFs, Storage};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 type ListDirCallback = Box<dyn FnOnce(ListDirResult, &mut App)>;
+type ListDevicesCallback = Box<dyn FnOnce(Vec<Device>, &mut App)>;
+pub type FileOpResult = Result<(), FileOpError>;
+type FileOpCallback = Box<dyn FnOnce(FileOpResult, &mut App)>;
 
+const NOT_AVAILABLE: &str = "The daemon is not available";
+const DISCONNECTED: &str = "The daemon disconnected";
 const START_TIMEOUT: Duration = Duration::from_secs(1);
 
 enum Connection {
     NotConnected,
     Connected(SendHalf),
-    /// It couldn't be started: the folders are read locally until the app closes
+    /// It couldn't be started: every request fails until the app closes
     Unavailable,
 }
 
 struct Daemon {
     connection: Connection,
     next_id: RequestId,
-    // The path is kept to read the folder locally if the daemon disconnects
-    pending: HashMap<RequestId, (PathBuf, ListDirCallback)>,
+    pending: HashMap<RequestId, Pending>,
+}
+
+/// A request waiting for its answer.
+enum Pending {
+    ListDir(ListDirCallback),
+    ListDevices(ListDevicesCallback),
+    FileOp(FileOpCallback),
 }
 
 impl Global for Daemon {}
@@ -43,26 +55,60 @@ pub fn init(cx: &mut App) {
     });
 }
 
-/// Asks for the items of `path`. `on_result` receives them later, never
-/// during this call, whether they come from the daemon or from a local read.
+/// Asks the daemon for the items of `path`. `on_result` receives them later,
+/// never during this call; without the daemon it receives an error.
 pub fn list_dir(path: PathBuf, on_result: impl FnOnce(ListDirResult, &mut App) + 'static, cx: &mut App) {
+    let request = |id| Request::ListDir { id, path: path.clone() };
+    if let Some(id) = send_request(request, cx) {
+        cx.global_mut::<Daemon>().pending.insert(id, Pending::ListDir(Box::new(on_result)));
+        return;
+    }
+    cx.defer(move |cx| on_result(Err(LoadDirError::Io(NOT_AVAILABLE.to_string())), cx));
+}
+
+/// Asks the daemon for the mounted disks. `on_result` receives them later,
+/// never during this call; without the daemon it receives none.
+pub fn list_devices(on_result: impl FnOnce(Vec<Device>, &mut App) + 'static, cx: &mut App) {
+    if let Some(id) = send_request(|id| Request::ListDevices { id }, cx) {
+        cx.global_mut::<Daemon>().pending.insert(id, Pending::ListDevices(Box::new(on_result)));
+        return;
+    }
+    cx.defer(move |cx| on_result(Vec::new(), cx));
+}
+
+/// Asks the daemon to delete the item at `path`, moving it to the trash or for
+/// good as `mode` says. `on_result` is called later, never during this call;
+/// without the daemon it receives an error.
+pub fn delete(path: PathBuf, mode: DeleteMode, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
+    let request = |id| match mode {
+        DeleteMode::Trash => Request::Trash { id, path: path.clone() },
+        DeleteMode::Permanent => Request::Delete { id, path: path.clone() },
+    };
+    if let Some(id) = send_request(request, cx) {
+        cx.global_mut::<Daemon>().pending.insert(id, Pending::FileOp(Box::new(on_result)));
+        return;
+    }
+    cx.defer(move |cx| on_result(Err(FileOpError::Io(NOT_AVAILABLE.to_string())), cx));
+}
+
+/// Sends the request built with a new id, and returns that id; `None` when the
+/// daemon can't be reached.
+fn send_request(request: impl FnOnce(RequestId) -> Request, cx: &mut App) -> Option<RequestId> {
     connect_if_needed(cx);
     let daemon = cx.global_mut::<Daemon>();
-    if let Connection::Connected(sender) = &mut daemon.connection {
-        let id = daemon.next_id;
-        daemon.next_id += 1;
-        match send(sender, &Request::ListDir { id, path: path.clone() }) {
-            Ok(()) => {
-                daemon.pending.insert(id, (path, Box::new(on_result)));
-                return;
-            }
-            Err(e) => {
-                eprintln!("Could not reach the daemon: {e}");
-                daemon.connection = Connection::NotConnected;
-            }
+    let Connection::Connected(sender) = &mut daemon.connection else {
+        return None;
+    };
+    let id = daemon.next_id;
+    daemon.next_id += 1;
+    match send(sender, &request(id)) {
+        Ok(()) => Some(id),
+        Err(e) => {
+            eprintln!("Could not reach the daemon: {e}");
+            daemon.connection = Connection::NotConnected;
+            None
         }
     }
-    cx.defer(move |cx| on_result(LocalFs.list_dir(&path), cx));
 }
 
 fn connect_if_needed(cx: &mut App) {
@@ -76,7 +122,7 @@ fn connect_if_needed(cx: &mut App) {
             Connection::Connected(sender)
         }
         Err(e) => {
-            eprintln!("The daemon is not available, the folders are read locally: {e}");
+            eprintln!("{NOT_AVAILABLE}: {e}");
             Connection::Unavailable
         }
     };
@@ -153,19 +199,31 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
 }
 
 fn answer(response: Response, cx: &mut App) {
-    let Response::ListDir { id, result } = response;
-    if let Some((_, on_result)) = cx.global_mut::<Daemon>().pending.remove(&id) {
-        on_result(result, cx);
+    let id = match &response {
+        Response::ListDir { id, .. } | Response::ListDevices { id, .. } | Response::FileOp { id, .. } => *id,
+    };
+    let Some(pending) = cx.global_mut::<Daemon>().pending.remove(&id) else {
+        return;
+    };
+    match (pending, response) {
+        (Pending::ListDir(on_result), Response::ListDir { result, .. }) => on_result(result, cx),
+        (Pending::ListDevices(on_result), Response::ListDevices { devices, .. }) => on_result(devices, cx),
+        (Pending::FileOp(on_result), Response::FileOp { result, .. }) => on_result(result, cx),
+        _ => eprintln!("The daemon answered request {id} with a response of another kind"),
     }
 }
 
-/// The requests still waiting are read locally; the next one reconnects,
-/// starting the daemon again if needed.
+/// The requests still waiting fail; the next one reconnects, starting the
+/// daemon again if needed.
 fn disconnected(cx: &mut App) {
     let daemon = cx.global_mut::<Daemon>();
     daemon.connection = Connection::NotConnected;
     let pending = std::mem::take(&mut daemon.pending);
-    for (path, on_result) in pending.into_values() {
-        on_result(LocalFs.list_dir(&path), cx);
+    for pending in pending.into_values() {
+        match pending {
+            Pending::ListDir(on_result) => on_result(Err(LoadDirError::Io(DISCONNECTED.to_string())), cx),
+            Pending::ListDevices(on_result) => on_result(Vec::new(), cx),
+            Pending::FileOp(on_result) => on_result(Err(FileOpError::Io(DISCONNECTED.to_string())), cx),
+        }
     }
 }

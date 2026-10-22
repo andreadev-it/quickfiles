@@ -7,7 +7,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Name, NameT
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
-use crate::files::{LoadDirError, QuickItem};
+use crate::devices::Device;
+use crate::files::{FileOpError, LoadDirError, QuickItem};
 
 /// Far above any real message: it only stops a corrupted length from
 /// allocating gigabytes.
@@ -35,6 +36,40 @@ pub enum Request {
         #[serde(with = "crate::paths::native")]
         path: PathBuf,
     },
+    ListDevices {
+        id: RequestId,
+    },
+    Move {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        from: PathBuf,
+        #[serde(with = "crate::paths::native")]
+        to: PathBuf,
+        overwrite: bool,
+    },
+    Copy {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        from: PathBuf,
+        #[serde(with = "crate::paths::native")]
+        to: PathBuf,
+        overwrite: bool,
+    },
+    CreateFile {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
+    Trash {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
+    Delete {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
 }
 
 /// The daemon's answers, each with the id of the request it answers.
@@ -43,6 +78,15 @@ pub enum Response {
     ListDir {
         id: RequestId,
         result: Result<Vec<QuickItem>, LoadDirError>,
+    },
+    ListDevices {
+        id: RequestId,
+        devices: Vec<Device>,
+    },
+    /// The answer to every request that changes files
+    FileOp {
+        id: RequestId,
+        result: Result<(), FileOpError>,
     },
 }
 

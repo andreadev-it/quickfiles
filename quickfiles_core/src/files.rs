@@ -67,3 +67,31 @@ impl From<io::Error> for LoadDirError {
         }
     }
 }
+
+/// Why moving, copying, creating or deleting an item failed.
+#[derive(Debug, Error, PartialEq, Serialize, Deserialize)]
+pub enum FileOpError {
+    #[error("Permission denied")]
+    PermissionDenied,
+    #[error("Not found")]
+    NotFound,
+    /// For a move or a copy, only when the request didn't ask to overwrite: the UI can ask the user and retry
+    #[error("Already exists")]
+    AlreadyExists,
+    #[error("Can't copy or move a folder inside itself")]
+    DestinationInsideSource,
+    /// Any other error, as its message: an `io::Error` can't cross the daemon's socket
+    #[error("{0}")]
+    Io(String)
+}
+
+impl From<io::Error> for FileOpError {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            ErrorKind::PermissionDenied => Self::PermissionDenied,
+            ErrorKind::NotFound => Self::NotFound,
+            ErrorKind::AlreadyExists => Self::AlreadyExists,
+            _ => Self::Io(e.to_string())
+        }
+    }
+}

@@ -132,6 +132,12 @@ impl TabData {
         cx.notify();
     }
 
+    pub fn remove_from_selection(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.selection.remove(path) {
+            cx.notify();
+        }
+    }
+
     pub fn replace_selection(&mut self, paths: BTreeSet<PathBuf>, cx: &mut Context<Self>) {
         self.selection = paths;
         cx.notify();

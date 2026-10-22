@@ -126,7 +126,9 @@ mod tests {
 
         let stream = connect(&name);
         send(&mut &stream, &Request::ListDir { id: 3, path: folder.clone() }).unwrap();
-        let Response::ListDir { id, result } = receive(&mut &stream).unwrap();
+        let Response::ListDir { id, result } = receive(&mut &stream).unwrap() else {
+            panic!("expected a ListDir response");
+        };
         assert_eq!(id, 3);
         let names: Vec<_> = result.unwrap().iter().map(|item| item.file_name().into_owned()).collect();
         assert_eq!(names, ["child"]);

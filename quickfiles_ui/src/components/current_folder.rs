@@ -1,15 +1,18 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use gpui::{Action, App, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::SortKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
+use crate::daemon;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{AppState, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete]);
 
 /// Opens the selected item, file or folder, with `with` (an application name
 /// or command) or, when missing, with the system's default application.
@@ -376,6 +379,39 @@ impl CurrentFolder {
         }
     }
 
+    /// Deletes the selected items, or the current one when none is selected,
+    /// as `delete_mode` in the configuration says.
+    fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
+        let selection = self.tab.read(cx).selection();
+        let paths: Vec<PathBuf> = if selection.is_empty() {
+            self.selected_item(cx).map(|item| item.path).into_iter().collect()
+        } else {
+            selection.iter().cloned().collect()
+        };
+        // TODO: ask for confirmation when the mode is Permanent, once dialogs exist
+        let mode = cx.global::<AppState>().config.read(cx).delete_mode;
+        let folder = self.folder.folder().map(|folder| folder.downgrade());
+        // The folder is read again once, after the last answer
+        let remaining = Rc::new(Cell::new(paths.len()));
+        for path in paths {
+            let tab = self.tab.downgrade();
+            let folder = folder.clone();
+            let remaining = remaining.clone();
+            daemon::delete(path.clone(), mode, move |result, cx| {
+                match result {
+                    Ok(()) => {
+                        let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
+                    }
+                    Err(e) => eprintln!("Could not delete {}: {e}", path.display()),
+                }
+                remaining.set(remaining.get() - 1);
+                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
+                    reload_folder(&folder, cx);
+                }
+            }, cx);
+        }
+    }
+
     /// Navigates into the selected folder, or opens the selected file
     /// with the system's default application.
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
@@ -466,6 +502,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::toggle_sort_reverse))
             .on_action(cx.listener(Self::toggle_directories_first))
             .on_action(cx.listener(Self::refresh_folder))
+            .on_action(cx.listener(Self::delete))
             .flex()
             .flex_col()
             .flex_grow(2.0)

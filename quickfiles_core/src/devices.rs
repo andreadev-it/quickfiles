@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
 
 /// A mounted disk: a drive like `C:\` on Windows, a mount point like `/` on Linux.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
+    #[serde(with = "crate::paths::native")]
     pub mount_point: PathBuf,
     pub total: u64,
     pub available: u64,
