@@ -11,11 +11,10 @@ use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset,
 use quickfiles_core::files::QuickItem;
 use crate::structs::{AppState, ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
+use crate::input::counted_actions;
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard]);
 
-/// Opens the selected item, file or folder, with `with` (an application name
-/// or command) or, when missing, with the system's default application.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
 pub struct Open {
@@ -23,7 +22,6 @@ pub struct Open {
     pub with: Option<String>,
 }
 
-/// Which items of the folder `SelectAll` selects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SelectionKind {
@@ -33,7 +31,6 @@ pub enum SelectionKind {
     Folders,
 }
 
-/// Replaces the selection with the items of the folder of the given `kind`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
 pub struct SelectAll {
@@ -41,42 +38,19 @@ pub struct SelectAll {
     pub kind: SelectionKind,
 }
 
-/// Sorts the items of every panel of the tab by `key`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
 pub struct SortBy {
     pub key: SortKey,
 }
 
-/// Declares actions taking a `count`, how many times to move (1 when omitted).
-macro_rules! counted_actions {
-    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
-        $(#[$doc])*
-        #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
-        #[action(namespace = current_folder)]
-        pub struct $name {
-            #[serde(default = "one")]
-            pub count: usize,
-        }
-    )*};
-}
-
-fn one() -> usize {
-    1
-}
-
 counted_actions!(
-    /// Selects the item `count` rows below
+    current_folder;
     SelectNext,
-    /// Selects the item `count` rows above
     SelectPrev,
-    /// Goes up `count` folders
     GoToParent,
-    /// Goes back `count` entries in the jump list
     JumpBack,
-    /// Goes forward `count` entries in the jump list
     JumpForward,
-    /// Toggles the selection of `count` items from the current one, then moves past them
     ToggleSelection,
 );
 

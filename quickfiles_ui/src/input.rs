@@ -17,6 +17,26 @@ use parser::Feed;
 pub use keymap::{KeymapError, Operator};
 pub use parser::InputState;
 
+/// Declares, in the action namespace `$namespace`, actions taking a `count`:
+/// the number typed before their keys, 1 when omitted.
+macro_rules! counted_actions {
+    ($namespace:ident; $($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Clone, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+        #[action(namespace = $namespace)]
+        pub struct $name {
+            #[serde(default = "crate::input::default_count")]
+            pub count: usize,
+        }
+    )*};
+}
+
+pub(crate) use counted_actions;
+
+pub fn default_count() -> usize {
+    1
+}
+
 const DEFAULT_KEYMAP_PATH: &str = "keymaps/default.json";
 const USER_KEYMAP_FILE: &str = "keymap.json";
 
