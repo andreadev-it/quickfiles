@@ -48,6 +48,8 @@
         "s t": ["current_folder::SortBy", { "key": "extension" }],
         "s r": "current_folder::ToggleSortReverse",
         "s d": "current_folder::ToggleDirectoriesFirst",
-        "delete": "current_folder::Delete"
+        "delete": "current_folder::Delete",
+        "ctrl-r": "current_folder::RefreshFolder",
+        "f5": "current_folder::RefreshFolder"
     }
 }
