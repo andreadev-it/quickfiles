@@ -81,9 +81,25 @@ pub fn list_devices(on_result: impl FnOnce(Vec<Device>, &mut App) + 'static, cx:
 /// without the daemon it receives an error.
 pub fn delete(path: PathBuf, mode: DeleteMode, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
     let request = |id| match mode {
-        DeleteMode::Trash => Request::Trash { id, path: path.clone() },
-        DeleteMode::Permanent => Request::Delete { id, path: path.clone() },
+        DeleteMode::Trash => Request::Trash { id, path },
+        DeleteMode::Permanent => Request::Delete { id, path },
     };
+    send_file_op(request, on_result, cx);
+}
+
+/// Asks the daemon to move `from` to `to`; an existing `to` is an error unless
+/// `overwrite`. `on_result` is called later, never during this call.
+pub fn move_item(from: PathBuf, to: PathBuf, overwrite: bool, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
+    send_file_op(|id| Request::Move { id, from, to, overwrite }, on_result, cx);
+}
+
+/// Asks the daemon to copy `from` to `to`; an existing `to` is an error unless
+/// `overwrite`. `on_result` is called later, never during this call.
+pub fn copy(from: PathBuf, to: PathBuf, overwrite: bool, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
+    send_file_op(|id| Request::Copy { id, from, to, overwrite }, on_result, cx);
+}
+
+fn send_file_op(request: impl FnOnce(RequestId) -> Request, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
     if let Some(id) = send_request(request, cx) {
         cx.global_mut::<Daemon>().pending.insert(id, Pending::FileOp(Box::new(on_result)));
         return;

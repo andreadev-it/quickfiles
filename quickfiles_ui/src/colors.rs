@@ -20,10 +20,16 @@ pub const TEXT: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 0.8, a: 1.0
 };
 
-/// Background of a selected item under the cursor: a bit darker than `TEXT`,
-/// the background of the selected items
-pub const BACKGROUND_SELECTED_CURRENT: Hsla = Hsla {
-    h: 0.0, s: 0.0, l: 0.65, a: 1.0
+pub const BACKGROUND_SELECTED: Hsla = Hsla {
+    h: 0.6, s: 0.35, l: 0.25, a: 1.0
+};
+
+pub const BACKGROUND_CUT: Hsla = Hsla {
+    h: 0.0, s: 0.35, l: 0.25, a: 1.0
+};
+
+pub const BACKGROUND_COPIED: Hsla = Hsla {
+    h: 0.15, s: 0.35, l: 0.25, a: 1.0
 };
 
 pub const TEXT_MUTED: Hsla = Hsla {

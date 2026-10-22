@@ -2,11 +2,13 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, ElementId, Entity, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
+use gpui::{App, ElementId, Entity, Hsla, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use quickfiles_core::files::QuickItem;
 use crate::components::EventHandler;
 use crate::components::item::item;
+use crate::colors;
+use crate::structs::{Clipboard, ClipboardOperation};
 
 #[derive(Clone, Debug)]
 pub struct ItemClickedEvent {
@@ -21,6 +23,7 @@ pub struct ItemList {
     current: Option<usize>,
     /// Paths of the items to show as selected
     selection: BTreeSet<PathBuf>,
+    clipboard: Option<Clipboard>,
     relative_numbers: bool,
     scroll_handle: Option<UniformListScrollHandle>,
     on_item_clicked: Option<EventHandler<ItemClickedEvent>>
@@ -34,6 +37,11 @@ impl ItemList {
 
     pub fn selection(mut self, paths: BTreeSet<PathBuf>) -> Self {
         self.selection = paths;
+        self
+    }
+
+    pub fn clipboard(mut self, clipboard: Option<Clipboard>) -> Self {
+        self.clipboard = clipboard;
         self
     }
 
@@ -65,6 +73,7 @@ impl RenderOnce for ItemList {
         let on_click = self.on_item_clicked;
         let scroll_handle = self.scroll_handle;
         let selection = self.selection;
+        let clipboard = self.clipboard;
         // Relative numbers need a current row to count from
         let number_origin = current.filter(|_| self.relative_numbers);
         let digits = item_count.to_string().len();
@@ -78,9 +87,25 @@ impl RenderOnce for ItemList {
                     let action = on_click.clone();
                     let item_clone = entry.clone();
 
+                    // The selection shows over the clipboard, when an item is in both
+                    let marked_bg = if selection.contains(&item_clone.path) {
+                        Some(colors::BACKGROUND_SELECTED)
+                    } else {
+                        match clipboard.as_ref().and_then(|clipboard| clipboard.operation_on(&item_clone.path)) {
+                            Some(ClipboardOperation::Cut) => Some(colors::BACKGROUND_CUT),
+                            Some(ClipboardOperation::Copy) => Some(colors::BACKGROUND_COPIED),
+                            None => None,
+                        }
+                    };
+                    let is_current = Some(idx) == current;
+
                     item(idx, entry)
-                        .when(Some(idx) == current, |i| i.is_current())
-                        .when(selection.contains(&item_clone.path), |i| i.is_selected())
+                        .map(|i| match (marked_bg, is_current) {
+                            (Some(bg), true) => i.bg(under_cursor(bg)).border_color(colors::BORDER_COLOR),
+                            (Some(bg), false) => i.bg(bg).border_color(colors::BORDER_COLOR),
+                            (None, true) => i.bg(colors::BACKGROUND_ACTIVE),
+                            (None, false) => i.hover(|i| i.bg(colors::BACKGROUND_ACTIVE)),
+                        })
                         .when_some(number_origin, |i, origin| {
                             let number = if idx == origin { idx + 1 } else { idx.abs_diff(origin) };
                             i.line_number(number, digits)
@@ -104,6 +129,11 @@ impl RenderOnce for ItemList {
         .flex_basis(gpui::px(0.0))
         .flex_grow(1.0)
     }
+}
+
+/// A marked row's background, lighter under the cursor.
+fn under_cursor(bg: Hsla) -> Hsla {
+    Hsla { l: bg.l + 0.07, ..bg }
 }
 
 /// Sets the vertical scroll offset of a list tracked by `handle`.
@@ -139,6 +169,7 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         items,
         current: None,
         selection: BTreeSet::new(),
+        clipboard: None,
         relative_numbers: false,
         scroll_handle: None,
         on_item_clicked: None,

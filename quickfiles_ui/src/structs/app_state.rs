@@ -1,10 +1,11 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
 use gpui::{App, AppContext, Entity, Global};
 use uuid::Uuid;
 use crate::daemon;
-use crate::structs::{Markers, TabData};
+use crate::structs::{Clipboard, ClipboardOperation, Markers, TabData};
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
@@ -14,6 +15,8 @@ pub struct AppState {
     pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
+    /// Shared by the tabs, to paste in one the items cut or copied in another
+    pub clipboard: Entity<Option<Clipboard>>,
     /// The user's configuration, as loaded at startup
     pub config: Entity<Config>,
 }
@@ -34,6 +37,7 @@ impl AppState {
             devices,
             sidebar_visible: cx.new(|_| config.sidebar.visible),
             relative_numbers: cx.new(|_| config.relative_numbers),
+            clipboard: cx.new(|_| None),
             config: cx.new(|_| config),
         }
     }
@@ -104,6 +108,34 @@ impl AppState {
         if visible {
             refresh_devices(&self.devices, cx);
         }
+    }
+
+    /// Replaces the clipboard's content; no paths empty it.
+    pub fn set_clipboard(&self, operation: ClipboardOperation, paths: BTreeSet<PathBuf>, cx: &mut App) {
+        self.clipboard.update(cx, |clipboard, cx| {
+            *clipboard = (!paths.is_empty()).then_some(Clipboard { operation, paths });
+            cx.notify();
+        });
+    }
+
+    pub fn clear_clipboard(&self, cx: &mut App) {
+        self.clipboard.update(cx, |clipboard, cx| {
+            if clipboard.take().is_some() {
+                cx.notify();
+            }
+        });
+    }
+
+    pub fn remove_from_clipboard(&self, path: &Path, cx: &mut App) {
+        self.clipboard.update(cx, |clipboard, cx| {
+            let Some(content) = clipboard else { return };
+            if content.paths.remove(path) {
+                if content.paths.is_empty() {
+                    *clipboard = None;
+                }
+                cx.notify();
+            }
+        });
     }
 
     pub fn toggle_relative_numbers(&self, cx: &mut App) {

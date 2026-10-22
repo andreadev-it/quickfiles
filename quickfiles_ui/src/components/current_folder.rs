@@ -9,10 +9,10 @@ use crate::colors;
 use crate::daemon;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{AppState, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
+use crate::structs::{AppState, ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard]);
 
 /// Opens the selected item, file or folder, with `with` (an application name
 /// or command) or, when missing, with the system's default application.
@@ -105,6 +105,8 @@ impl CurrentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let relative_numbers = cx.global::<AppState>().relative_numbers.clone();
         cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
+        let clipboard = cx.global::<AppState>().clipboard.clone();
+        cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
 
         let path = tab.read(cx).path();
         let mut view = Self {
@@ -382,12 +384,7 @@ impl CurrentFolder {
     /// Deletes the selected items, or the current one when none is selected,
     /// as `delete_mode` in the configuration says.
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
-        let selection = self.tab.read(cx).selection();
-        let paths: Vec<PathBuf> = if selection.is_empty() {
-            self.selected_item(cx).map(|item| item.path).into_iter().collect()
-        } else {
-            selection.iter().cloned().collect()
-        };
+        let paths = self.target_paths(cx);
         // TODO: ask for confirmation when the mode is Permanent, once dialogs exist
         let mode = cx.global::<AppState>().config.read(cx).delete_mode;
         let folder = self.folder.folder().map(|folder| folder.downgrade());
@@ -409,6 +406,82 @@ impl CurrentFolder {
                     reload_folder(&folder, cx);
                 }
             }, cx);
+        }
+    }
+
+    fn cut_items(&mut self, _: &CutItems, _: &mut Window, cx: &mut Context<Self>) {
+        self.put_in_clipboard(ClipboardOperation::Cut, cx);
+    }
+
+    fn copy_items(&mut self, _: &CopyItems, _: &mut Window, cx: &mut Context<Self>) {
+        self.put_in_clipboard(ClipboardOperation::Copy, cx);
+    }
+
+    fn put_in_clipboard(&mut self, operation: ClipboardOperation, cx: &mut Context<Self>) {
+        let paths = self.target_paths(cx).into_iter().collect();
+        cx.update_global::<AppState, _>(|state, cx| state.set_clipboard(operation, paths, cx));
+        self.tab.update(cx, |tab, cx| tab.clear_selection(cx));
+    }
+
+    fn clear_clipboard(&mut self, _: &ClearClipboard, _: &mut Window, cx: &mut Context<Self>) {
+        cx.update_global::<AppState, _>(|state, cx| state.clear_clipboard(cx));
+    }
+
+    /// Moves or copies the clipboard's items into the tab's folder. The ones
+    /// already there are skipped; once moved, cut items leave the clipboard.
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(clipboard) = cx.global::<AppState>().clipboard.read(cx).clone() else { return };
+        let destination = self.tab.read(cx).path();
+        let operation = clipboard.operation;
+
+        let (already_there, to_paste): (Vec<PathBuf>, Vec<PathBuf>) = clipboard.paths.into_iter()
+            .partition(|path| path.parent() == Some(destination.as_path()));
+        if operation == ClipboardOperation::Cut {
+            cx.update_global::<AppState, _>(|state, cx| {
+                for path in &already_there {
+                    state.remove_from_clipboard(path, cx);
+                }
+            });
+        }
+
+        // A root has no name: it can't be pasted inside another folder
+        let moves: Vec<(PathBuf, PathBuf)> = to_paste.into_iter()
+            .filter_map(|from| Some((destination.join(from.file_name()?), from)))
+            .collect();
+        let folder = self.folder.folder().map(|folder| folder.downgrade());
+        // The folder is read again once, after the last answer
+        let remaining = Rc::new(Cell::new(moves.len()));
+        for (to, from) in moves {
+            let request_from = from.clone();
+            let folder = folder.clone();
+            let remaining = remaining.clone();
+            let on_result = move |result, cx: &mut App| {
+                match result {
+                    Ok(()) if operation == ClipboardOperation::Cut => {
+                        cx.update_global::<AppState, _>(|state, cx| state.remove_from_clipboard(&from, cx));
+                    }
+                    Ok(()) => {}
+                    Err(e) => eprintln!("Could not paste {}: {e}", from.display()),
+                }
+                remaining.set(remaining.get() - 1);
+                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
+                    reload_folder(&folder, cx);
+                }
+            };
+            match operation {
+                ClipboardOperation::Cut => daemon::move_item(request_from, to, false, on_result, cx),
+                ClipboardOperation::Copy => daemon::copy(request_from, to, false, on_result, cx),
+            }
+        }
+    }
+
+    /// The selected items or, when none is selected, the current one.
+    fn target_paths(&self, cx: &App) -> Vec<PathBuf> {
+        let selection = self.tab.read(cx).selection();
+        if selection.is_empty() {
+            self.selected_item(cx).map(|item| item.path).into_iter().collect()
+        } else {
+            selection.iter().cloned().collect()
         }
     }
 
@@ -503,6 +576,10 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::toggle_directories_first))
             .on_action(cx.listener(Self::refresh_folder))
             .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(Self::cut_items))
+            .on_action(cx.listener(Self::copy_items))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::clear_clipboard))
             .flex()
             .flex_col()
             .flex_grow(2.0)
@@ -524,6 +601,7 @@ impl Render for CurrentFolder {
                 item_list("cur_files", self.items.clone())
                     .current(self.current)
                     .selection(selection)
+                    .clipboard(cx.global::<AppState>().clipboard.read(cx).clone())
                     .relative_numbers(*cx.global::<AppState>().relative_numbers.read(cx))
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
