@@ -17,14 +17,14 @@ pub struct Device {
     pub available: u64,
 }
 
-/// The mounted file systems meant for the user. sysinfo lists every mount,
-/// including the ones internal to the system, like the containers' layers.
+/// The mounted file systems meant for the user.
 pub fn list_devices() -> Vec<Device> {
     let home = home_dir();
     let mut seen = HashSet::new();
     Disks::new_with_refreshed_list()
         .list()
         .iter()
+        // sysinfo lists every mount, also the ones internal to the system
         .filter(|disk| is_user_mount(disk.mount_point(), disk.file_system(), home.as_deref()))
         // A device mounted more than once, like a bind mount, is shown at its first mount
         .filter(|disk| seen.insert(disk.name().to_os_string()))
@@ -37,7 +37,7 @@ pub fn list_devices() -> Vec<Device> {
         .collect()
 }
 
-/// Like GIO's file managers: the root, and the mounts in the places where the
+/// Allows the root, and the mounts in the places where the
 /// system mounts the user's disks or inside the user's home.
 #[cfg(target_os = "linux")]
 fn is_user_mount(mount_point: &Path, file_system: &OsStr, home: Option<&Path>) -> bool {
