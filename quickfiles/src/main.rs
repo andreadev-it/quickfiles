@@ -24,6 +24,8 @@ struct Args {
 
 fn main() {
     let args = Args::parse();
+
+    // This starts the daemon section of the executable
     if args.daemon {
         if let Err(e) = quickfiles_daemon::run() {
             eprintln!("The daemon stopped: {e}");
@@ -31,6 +33,8 @@ fn main() {
         }
         return;
     }
+    
+    // This continue to the ui section
     let folder = args.path.as_deref().and_then(command_line_folder);
 
     Application::with_platform(current_platform(false))

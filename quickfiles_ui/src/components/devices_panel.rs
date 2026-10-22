@@ -6,7 +6,7 @@ use crate::colors;
 use crate::components::{KeyHint, SidebarSection};
 use crate::features::devices::{device_key, navigate_to_device};
 use crate::input::{self, InputState, Operator};
-use crate::structs::AppState;
+use crate::structs::StateExtension;
 
 pub struct DevicesPanel {
     devices: Entity<Vec<Device>>,
@@ -16,12 +16,12 @@ pub struct DevicesPanel {
 
 impl DevicesPanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let devices = cx.global::<AppState>().devices.clone();
+        let devices = cx.state().devices.clone();
         cx.observe(&devices, |_, _, cx| cx.notify()).detach();
         // To show the digits while a marker is being chosen
         let input_state = input::input_state(cx);
         cx.observe(&input_state, |_, _, cx| cx.notify()).detach();
-        let config = cx.global::<AppState>().config.clone();
+        let config = cx.state().config.clone();
         cx.observe(&config, |_, _, cx| cx.notify()).detach();
         Self { devices, input_state, config }
     }

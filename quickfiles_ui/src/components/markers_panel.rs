@@ -5,7 +5,7 @@ use crate::colors;
 use crate::components::{KeyHint, SidebarSection};
 use crate::features::markers::navigate_to_marker;
 use crate::input::{self, InputState, Operator};
-use crate::structs::{AppState, Markers};
+use crate::structs::{Markers, StateExtension};
 
 pub struct MarkersPanel {
     markers: Entity<Markers>,
@@ -15,12 +15,12 @@ pub struct MarkersPanel {
 
 impl MarkersPanel {
     pub fn new(cx: &mut gpui::Context<Self>) -> Self {
-        let markers = cx.global::<AppState>().markers.clone();
+        let markers = cx.state().markers.clone();
         cx.observe(&markers, |_, _, cx| cx.notify()).detach();
         // To show the letters while a marker is being chosen
         let input_state = input::input_state(cx);
         cx.observe(&input_state, |_, _, cx| cx.notify()).detach();
-        let config = cx.global::<AppState>().config.clone();
+        let config = cx.state().config.clone();
         cx.observe(&config, |_, _, cx| cx.notify()).detach();
         Self { markers, input_state, config }
     }

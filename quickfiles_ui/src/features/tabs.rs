@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use quickfiles_core::paths::expand_home;
-use gpui::{Action, App, BorrowAppContext, Entity, actions};
+use gpui::{Action, App, Entity, actions};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use uuid::Uuid;
-use crate::structs::{AppState, TabData};
+use crate::structs::{StateExtension, TabData};
 
 actions!(quickfiles, [AddTab, NextTab, PrevTab, CloseTab]);
 
@@ -30,11 +30,11 @@ impl TabExtension for App {
     }
 
     fn get_cur_tab(&self) -> Entity<TabData> {
-        self.global::<AppState>().cur_tab(self)
+        self.state().cur_tab(self)
     }
 
     fn set_cur_tab(&mut self, tab_id: &Uuid) {
-        self.update_global::<AppState, _>(|state, cx| state.set_cur_tab(*tab_id, cx));
+        self.update_state(|state, cx| state.set_cur_tab(*tab_id, cx));
     }
 }
 
@@ -47,18 +47,18 @@ pub fn init(cx: &mut App) {
 }
 
 fn add_tab(_: &AddTab, cx: &mut App) {
-    cx.update_global::<AppState, _>(|state, cx| {
+    cx.update_state(|state, cx| {
         let path = state.config.read(cx).start_folder();
         state.add_tab(path, cx);
     });
 }
 
 fn next_tab(_: &NextTab, cx: &mut App) {
-    cx.update_global::<AppState, _>(|state, cx| state.select_tab_by_offset(1, cx));
+    cx.update_state(|state, cx| state.select_tab_by_offset(1, cx));
 }
 
 fn prev_tab(_: &PrevTab, cx: &mut App) {
-    cx.update_global::<AppState, _>(|state, cx| state.select_tab_by_offset(-1, cx));
+    cx.update_state(|state, cx| state.select_tab_by_offset(-1, cx));
 }
 
 fn navigate_to(action: &NavigateTo, cx: &mut App) {
@@ -69,7 +69,7 @@ fn navigate_to(action: &NavigateTo, cx: &mut App) {
 
 /// Closes the current tab (see `AppState::remove_tab`).
 fn close_tab(_: &CloseTab, cx: &mut App) {
-    cx.update_global::<AppState, _>(|state, cx| {
+    cx.update_state(|state, cx| {
         let cur_id = *state.curtab.read(cx);
         state.remove_tab(&cur_id, cx);
     });

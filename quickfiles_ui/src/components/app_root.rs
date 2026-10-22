@@ -1,5 +1,5 @@
 use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
-use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::AppState};
+use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension}};
 use crate::features::tabs::TabExtension;
 
 pub struct AppRoot {
@@ -18,7 +18,7 @@ impl Focusable for AppRoot {
 
 impl AppRoot {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let sidebar_visible = cx.global::<AppState>().sidebar_visible.clone();
+        let sidebar_visible = cx.state().sidebar_visible.clone();
         cx.observe(&sidebar_visible, |_, _, cx| cx.notify()).detach();
         // The list of tabs is not an entity: it changes through update_global
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
@@ -35,7 +35,7 @@ impl AppRoot {
 
 impl Render for AppRoot {
     fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = cx.global::<AppState>();
+        let state = cx.state();
         
         div()
             .id("app")

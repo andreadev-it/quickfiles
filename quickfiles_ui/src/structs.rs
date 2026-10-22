@@ -5,7 +5,7 @@ mod marker;
 mod folder;
 mod clipboard;
 
-pub use app_state::AppState;
+pub use app_state::{AppState, StateExtension};
 pub use clipboard::{Clipboard, ClipboardOperation};
 pub use tab_data::{TabData, TabEvent};
 pub use history::PathCacheEntry;

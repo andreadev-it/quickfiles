@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
-use crate::structs::AppState;
+use crate::structs::StateExtension;
 
 /// Remembers the current folder under `letter`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
@@ -34,14 +34,14 @@ pub fn init(cx: &mut App) {
 }
 
 fn delete_marker(action: &DeleteMarker, cx: &mut App) {
-    let markers = cx.global::<AppState>().markers.clone();
+    let markers = cx.state().markers.clone();
     markers.update(cx, |markers, cx| markers.delete(action.letter, cx));
 }
 
 fn set_marker(action: &SetMarker, cx: &mut App) {
     let tab = cx.get_cur_tab();
     let path = tab.read(cx).path();
-    let markers = cx.global::<AppState>().markers.clone();
+    let markers = cx.state().markers.clone();
     markers.update(cx, |markers, cx| markers.set(action.letter, path, cx));
 }
 
@@ -54,7 +54,7 @@ fn go_to_marker(action: &GoToMarker, cx: &mut App) {
 
 /// Navigates the current tab to the marker saved under `letter`, if any.
 pub fn navigate_to_marker(letter: char, cx: &mut App) {
-    let markers = cx.global::<AppState>().markers.read(cx);
+    let markers = cx.state().markers.read(cx);
     let Some(path) = markers.get(letter).cloned() else {
         return;
     };

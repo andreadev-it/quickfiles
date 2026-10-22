@@ -4,7 +4,7 @@ use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
 use crate::features::files::sort_items;
-use crate::structs::{AppState, FolderContent, FolderPanel, ShownFolder, ShownFolderEvent, TabData, TabEvent};
+use crate::structs::{FolderContent, FolderPanel, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent};
 
 /// Preview of the selected item: the children of a folder, or an empty
 /// panel for files.
@@ -22,7 +22,7 @@ impl Preview {
         cx.subscribe(cur_folder, |this: &mut Preview, _, evt: &SelectedItemChanged, cx| {
             this.show(evt.0.clone(), cx);
         }).detach();
-        let clipboard = cx.global::<AppState>().clipboard.clone();
+        let clipboard = cx.state().clipboard.clone();
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
 
         let mut view = Self {
@@ -108,7 +108,7 @@ impl Render for Preview {
                 .child(
                     item_list("preview_files", self.items.clone())
                         .selection(selection)
-                        .clipboard(cx.global::<AppState>().clipboard.read(cx).clone())
+                        .clipboard(cx.state().clipboard.read(cx).clone())
                         .track_scroll(&self.scroll_handle)
                 )
             }

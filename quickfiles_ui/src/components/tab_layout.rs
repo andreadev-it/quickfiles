@@ -3,7 +3,7 @@ use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, W
 use crate::components::current_folder::CurrentFolder;
 use crate::components::preview::Preview;
 use crate::components::parent_folder::ParentFolder;
-use crate::{components::breadcrumbs::breadcrumbs, structs::AppState};
+use crate::{components::breadcrumbs::breadcrumbs, structs::StateExtension};
 use crate::features::tabs::TabExtension;
 
 pub struct TabLayout {
@@ -16,7 +16,7 @@ impl TabLayout {
     /// Shows the current tab, following it when it changes: the panels show
     /// the tab they are given and don't look for the current one themselves.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let cur_tab_id = cx.global::<AppState>().curtab.clone();
+        let cur_tab_id = cx.state().curtab.clone();
         cx.observe(&cur_tab_id, |this: &mut TabLayout, _, cx| this.show_cur_tab(cx)).detach();
 
         let tab = cx.get_cur_tab();
@@ -49,7 +49,7 @@ impl Focusable for TabLayout {
 
 impl Render for TabLayout {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = cx.global::<AppState>();
+        let state = cx.state();
         let path = state.cur_tab(cx).read(cx).path();
         
         div()

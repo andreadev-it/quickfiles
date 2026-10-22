@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
-use gpui::{App, AppContext, Entity, Global};
+use gpui::{App, AppContext, BorrowAppContext, Entity, Global};
 use uuid::Uuid;
 use crate::daemon;
 use crate::structs::{Clipboard, ClipboardOperation, Markers, TabData};
@@ -143,6 +143,21 @@ impl AppState {
             *enabled = !*enabled;
             cx.notify();
         })
+    }
+}
+
+pub trait StateExtension {
+    fn state(&self) -> &AppState;
+    fn update_state<R>(&mut self, f: impl FnOnce(&mut AppState, &mut App) -> R) -> R;
+}
+
+impl StateExtension for App {
+    fn state(&self) -> &AppState {
+        self.global::<AppState>()
+    }
+
+    fn update_state<R>(&mut self, f: impl FnOnce(&mut AppState, &mut App) -> R) -> R {
+        self.update_global::<AppState, _>(f)
     }
 }
 

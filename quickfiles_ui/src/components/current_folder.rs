@@ -9,7 +9,7 @@ use crate::colors;
 use crate::daemon;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{AppState, ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, TabData, TabEvent, reload_folder};
+use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 use crate::input::counted_actions;
 
@@ -77,9 +77,9 @@ impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
 
 impl CurrentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
-        let relative_numbers = cx.global::<AppState>().relative_numbers.clone();
+        let relative_numbers = cx.state().relative_numbers.clone();
         cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
-        let clipboard = cx.global::<AppState>().clipboard.clone();
+        let clipboard = cx.state().clipboard.clone();
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
 
         let path = tab.read(cx).path();
@@ -109,7 +109,7 @@ impl CurrentFolder {
     fn on_tab_event(&mut self, tab: Entity<TabData>, evt: &TabEvent, cx: &mut Context<Self>) {
         match evt {
             TabEvent::PathChanged => {
-                let keep_selection = cx.global::<AppState>().config.read(cx).selection.keep_across_folders;
+                let keep_selection = cx.state().config.read(cx).selection.keep_across_folders;
                 if !keep_selection {
                     tab.update(cx, |tab, cx| tab.clear_selection(cx));
                 }
@@ -360,7 +360,7 @@ impl CurrentFolder {
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
         let paths = self.target_paths(cx);
         // TODO: ask for confirmation when the mode is Permanent, once dialogs exist
-        let mode = cx.global::<AppState>().config.read(cx).delete_mode;
+        let mode = cx.state().config.read(cx).delete_mode;
         let folder = self.folder.folder().map(|folder| folder.downgrade());
         // The folder is read again once, after the last answer
         let remaining = Rc::new(Cell::new(paths.len()));
@@ -393,25 +393,25 @@ impl CurrentFolder {
 
     fn put_in_clipboard(&mut self, operation: ClipboardOperation, cx: &mut Context<Self>) {
         let paths = self.target_paths(cx).into_iter().collect();
-        cx.update_global::<AppState, _>(|state, cx| state.set_clipboard(operation, paths, cx));
+        cx.update_state(|state, cx| state.set_clipboard(operation, paths, cx));
         self.tab.update(cx, |tab, cx| tab.clear_selection(cx));
     }
 
     fn clear_clipboard(&mut self, _: &ClearClipboard, _: &mut Window, cx: &mut Context<Self>) {
-        cx.update_global::<AppState, _>(|state, cx| state.clear_clipboard(cx));
+        cx.update_state(|state, cx| state.clear_clipboard(cx));
     }
 
     /// Moves or copies the clipboard's items into the tab's folder. The ones
     /// already there are skipped; once moved, cut items leave the clipboard.
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(clipboard) = cx.global::<AppState>().clipboard.read(cx).clone() else { return };
+        let Some(clipboard) = cx.state().clipboard.read(cx).clone() else { return };
         let destination = self.tab.read(cx).path();
         let operation = clipboard.operation;
 
         let (already_there, to_paste): (Vec<PathBuf>, Vec<PathBuf>) = clipboard.paths.into_iter()
             .partition(|path| path.parent() == Some(destination.as_path()));
         if operation == ClipboardOperation::Cut {
-            cx.update_global::<AppState, _>(|state, cx| {
+            cx.update_state(|state, cx| {
                 for path in &already_there {
                     state.remove_from_clipboard(path, cx);
                 }
@@ -432,7 +432,7 @@ impl CurrentFolder {
             let on_result = move |result, cx: &mut App| {
                 match result {
                     Ok(()) if operation == ClipboardOperation::Cut => {
-                        cx.update_global::<AppState, _>(|state, cx| state.remove_from_clipboard(&from, cx));
+                        cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx));
                     }
                     Ok(()) => {}
                     Err(e) => eprintln!("Could not paste {}: {e}", from.display()),
@@ -575,8 +575,8 @@ impl Render for CurrentFolder {
                 item_list("cur_files", self.items.clone())
                     .current(self.current)
                     .selection(selection)
-                    .clipboard(cx.global::<AppState>().clipboard.read(cx).clone())
-                    .relative_numbers(*cx.global::<AppState>().relative_numbers.read(cx))
+                    .clipboard(cx.state().clipboard.read(cx).clone())
+                    .relative_numbers(*cx.state().relative_numbers.read(cx))
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
                         move |evt, _, cx| {
