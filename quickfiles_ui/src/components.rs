@@ -32,6 +32,6 @@ pub use sidebar_section::SidebarSection;
 pub use key_hint::KeyHint;
 pub use text_input::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput};
 pub use toggle_button::ToggleButton;
-pub use search::{Search, SearchChanged, SearchConfirmed, SearchDismissed};
+pub use search::{ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

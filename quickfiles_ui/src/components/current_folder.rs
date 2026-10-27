@@ -13,7 +13,7 @@ use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
-use crate::components::{Search, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
+use crate::components::{ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch]);
 
@@ -542,10 +542,11 @@ impl FolderPanel for CurrentFolder {
 impl CurrentFolder {
     fn open_search(&mut self, _: &OpenSearch, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search.get_or_insert_with(|| {
-            let search = cx.new(Search::new);
+            let search = cx.new(|cx| Search::new(window, cx));
             cx.subscribe_in(&search, window, Self::on_search_dismissed).detach();
             cx.subscribe(&search, Self::on_search_changed).detach();
             cx.subscribe_in(&search, window, Self::on_search_confirmed).detach();
+            cx.subscribe(&search, Self::on_replace_requested).detach();
             search
         });
         window.focus(&search.focus_handle(cx), cx);
@@ -593,13 +594,14 @@ impl CurrentFolder {
 
     fn on_rename_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
         match key {
-            SpecialKey::Enter => self.finish_rename(window, cx),
+            SpecialKey::Enter | SpecialKey::ShiftEnter => self.finish_rename(window, cx),
             SpecialKey::Escape => {
                 self.renaming = None;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
             }
             SpecialKey::Tab => self.rename_next(window, cx),
+            SpecialKey::ShiftTab => {}
         }
     }
 
@@ -621,32 +623,75 @@ impl CurrentFolder {
         cx.notify();
 
         let new_name = input.read(cx).text().to_string();
-        if new_name.is_empty() || new_name == "." || new_name == ".." || new_name.contains(std::path::is_separator) {
-            return;
+        self.send_renames(vec![(from, new_name)], true, cx);
+    }
+
+    /// Replaces the search's matches in the current item's name, then moves to
+    /// the next item; with `all`, in every shown item's name.
+    fn on_replace_requested(&mut self, _: Entity<Search>, request: &ReplaceRequested, cx: &mut Context<Self>) {
+        let matcher = self.filter.matcher();
+        let items = self.items.read(cx);
+        let targets: Vec<&QuickItem> = if request.all {
+            items.iter().collect()
+        } else {
+            self.current.and_then(|idx| items.get(idx)).into_iter().collect()
+        };
+        let mut renames: Vec<(PathBuf, String)> = targets.into_iter()
+            .map(|item| (item.path.clone(), matcher.replace(&item.file_name(), &request.replacement)))
+            .collect();
+        // Two items ending with the same name: neither is renamed
+        let mut seen = std::collections::HashMap::new();
+        for (_, name) in &renames {
+            *seen.entry(name.clone()).or_insert(0) += 1;
         }
-        let to = from.with_file_name(&new_name);
-        if to == from {
-            return;
+        renames.retain(|(from, name)| {
+            let unique = seen.get(name) == Some(&1);
+            if !unique {
+                eprintln!("Not renaming {}: another item would be named {name} too", from.display());
+            }
+            unique
+        });
+
+        if !request.all && let Some(next) = self.current.map(|idx| idx + 1) && next < self.items.read(cx).len() {
+            self.select_index(next, cx);
         }
-        let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
-        let tab = self.tab.downgrade();
+        self.send_renames(renames, false, cx);
+    }
+
+    /// Asks the daemon for the renames and reads the folder again after the last answer.
+    /// Invalid or unchanged names are skipped. With `select_renamed`, a renamed
+    /// item that is still the current one stays so under its new name.
+    fn send_renames(&self, renames: Vec<(PathBuf, String)>, select_renamed: bool, cx: &mut Context<Self>) {
+        let renames: Vec<(PathBuf, PathBuf, String)> = renames.into_iter()
+            .filter(|(_, name)| is_valid_name(name))
+            .map(|(from, name)| (from.with_file_name(&name), from, name))
+            .filter(|(to, from, _)| to != from)
+            .collect();
         let folder = self.folder.folder().map(|folder| folder.downgrade());
-        daemon::move_item(from.clone(), to, false, move |result, cx| {
-            match result {
-                // Unless the user already moved on, the renamed item stays the current one
-                Ok(()) => {
-                    let _ = tab.update(cx, |tab, cx| {
-                        if tab.selected() == old_name {
-                            tab.select(Some(new_name), cx);
-                        }
-                    });
+        let remaining = Rc::new(Cell::new(renames.len()));
+        for (to, from, new_name) in renames {
+            let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
+            let tab = self.tab.downgrade();
+            let folder = folder.clone();
+            let remaining = remaining.clone();
+            daemon::move_item(from.clone(), to, false, move |result, cx| {
+                match result {
+                    Ok(()) if select_renamed => {
+                        let _ = tab.update(cx, |tab, cx| {
+                            if tab.selected() == old_name {
+                                tab.select(Some(new_name), cx);
+                            }
+                        });
+                    }
+                    Ok(()) => {}
+                    Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
                 }
-                Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
-            }
-            if let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
-                reload_folder(&folder, cx);
-            }
-        }, cx);
+                remaining.set(remaining.get() - 1);
+                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
+                    reload_folder(&folder, cx);
+                }
+            }, cx);
+        }
     }
 
     fn close_search(&mut self, cx: &mut Context<Self>) {
@@ -673,6 +718,9 @@ impl Render for CurrentFolder {
         // While loading the folder is neither empty nor failed
         let is_empty = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty()));
         let error = folder.and_then(|folder| folder.error()).map(|e| e.to_string());
+        let highlight = self.search.as_ref()
+            .filter(|search| search.read(cx).is_replacing())
+            .map(|_| self.filter.matcher());
 
         div()
             .key_context(KEY_CONTEXT)
@@ -727,6 +775,7 @@ impl Render for CurrentFolder {
                     .clipboard(cx.state().clipboard.read(cx).clone())
                     .relative_numbers(*cx.state().relative_numbers.read(cx))
                     .renaming(self.renaming.clone())
+                    .highlight(highlight)
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
                         move |evt, _, cx| {
@@ -738,6 +787,11 @@ impl Render for CurrentFolder {
                         })
             )
     }
+}
+
+/// Whether `name` can be an item's name inside a folder.
+fn is_valid_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(std::path::is_separator)
 }
 
 /// Opens `path` with the application `with`, or the system's default one.

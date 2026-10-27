@@ -1,4 +1,5 @@
-use gpui::{Div, ElementId, Entity, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
+use std::ops::Range;
+use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::colors;
 use crate::components::TextInput;
@@ -11,6 +12,8 @@ pub struct Item {
     line_number: Option<(usize, usize)>,
     /// Shown in place of the name while it is being edited
     name_input: Option<Entity<TextInput>>,
+    /// Byte ranges of the name to outline
+    highlights: Vec<Range<usize>>,
 }
 
 impl Item {
@@ -18,6 +21,11 @@ impl Item {
     /// so that the names of all the rows line up.
     pub fn line_number(mut self, number: usize, digits: usize) -> Self {
         self.line_number = Some((number, digits));
+        self
+    }
+
+    pub fn highlights(mut self, ranges: Vec<Range<usize>>) -> Self {
+        self.highlights = ranges;
         self
     }
 
@@ -67,7 +75,7 @@ impl RenderOnce for Item {
             ))
             .map(|d| match self.name_input {
                 Some(input) => d.child(div().flex_1().child(input)),
-                None => d.child(self.entry.file_name().into_owned()),
+                None => d.child(name_with_highlights(self.entry.file_name().into_owned(), self.highlights)),
             })
     }
 }
@@ -78,5 +86,31 @@ pub fn item(id: impl Into<ElementId>, entry: QuickItem) -> Item {
         div: div().id(id),
         line_number: None,
         name_input: None,
+        highlights: Vec::new(),
     }
+}
+
+/// The name, with an outline drawn over each highlighted range so the letters don't move.
+fn name_with_highlights(name: String, highlights: Vec<Range<usize>>) -> impl IntoElement {
+    let outlines = (!highlights.is_empty()).then(|| {
+        let name = name.clone();
+        canvas(|_, _, _| {}, move |bounds, _, window, _| {
+            // Painted inside the row, so this is the style the name is drawn with
+            let text_style = window.text_style();
+            let font_size = text_style.font_size.to_pixels(window.rem_size());
+            let run = text_style.to_run(name.len());
+            let shaped = window.text_system().shape_line(name.clone().into(), font_size, &[run], None);
+            for range in &highlights {
+                let start = shaped.x_for_index(range.start);
+                let end = shaped.x_for_index(range.end);
+                let rect = Bounds::new(point(bounds.left() + start, bounds.top()), size(end - start, bounds.size.height));
+                window.paint_quad(outline(rect, colors::MATCH_BORDER, BorderStyle::Solid));
+            }
+        })
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .size_full()
+    });
+    div().relative().child(name).children(outlines)
 }

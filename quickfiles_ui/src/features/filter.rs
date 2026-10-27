@@ -1,4 +1,5 @@
-use regex::{Regex, RegexBuilder};
+use std::ops::Range;
+use regex::{NoExpand, Regex, RegexBuilder};
 
 /// What the search asks for: an empty text matches every name.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -9,34 +10,42 @@ pub struct SearchQuery {
 }
 
 impl SearchQuery {
-    /// An invalid regex, often just not finished yet, is matched as plain text.
+    /// Plain text, and a regex that is invalid (often just not finished yet),
+    /// are matched literally.
     pub fn matcher(&self) -> Matcher {
-        if self.regex {
-            let regex = RegexBuilder::new(&self.text).case_insensitive(self.ignore_case).build();
-            if let Ok(regex) = regex {
-                return Matcher::Regex(regex);
-            }
-        }
-        if self.ignore_case {
-            Matcher::Text { text: self.text.to_lowercase(), ignore_case: true }
-        } else {
-            Matcher::Text { text: self.text.clone(), ignore_case: false }
+        let build = |pattern: &str| RegexBuilder::new(pattern).case_insensitive(self.ignore_case).build();
+        match self.regex.then(|| build(&self.text).ok()).flatten() {
+            Some(regex) => Matcher { regex: Some(regex), literal: false },
+            None => Matcher { regex: build(&regex::escape(&self.text)).ok(), literal: true },
         }
     }
 }
 
-pub enum Matcher {
-    Regex(Regex),
-    /// With `ignore_case` the text is already lowercase
-    Text { text: String, ignore_case: bool },
+#[derive(Clone, Debug)]
+pub struct Matcher {
+    // Missing only if even the literal text can't compile, e.g. too long: then everything matches
+    regex: Option<Regex>,
+    /// Literal text replaces literally: "$1" is not a group
+    literal: bool,
 }
 
 impl Matcher {
     pub fn matches(&self, name: &str) -> bool {
-        match self {
-            Self::Regex(regex) => regex.is_match(name),
-            Self::Text { text, ignore_case: true } => name.to_lowercase().contains(text.as_str()),
-            Self::Text { text, ignore_case: false } => name.contains(text.as_str()),
+        self.regex.as_ref().is_none_or(|regex| regex.is_match(name))
+    }
+
+    /// Byte ranges of the non-empty matches in `name`.
+    pub fn ranges(&self, name: &str) -> Vec<Range<usize>> {
+        let Some(regex) = &self.regex else { return Vec::new() };
+        regex.find_iter(name).map(|m| m.range()).filter(|range| !range.is_empty()).collect()
+    }
+
+    /// `name` with every match replaced; a regex's `replacement` can use its groups.
+    pub fn replace(&self, name: &str, replacement: &str) -> String {
+        match &self.regex {
+            Some(regex) if self.literal => regex.replace_all(name, NoExpand(replacement)).into_owned(),
+            Some(regex) => regex.replace_all(name, replacement).into_owned(),
+            None => name.to_string(),
         }
     }
 }
@@ -59,6 +68,24 @@ mod tests {
     fn matches_regex_with_and_without_case() {
         assert!(query(r"\.jpg$", true, true).matcher().matches("Foto.JPG"));
         assert!(!query(r"\.jpg$", false, true).matcher().matches("Foto.JPG"));
+    }
+
+    #[test]
+    fn finds_every_match() {
+        assert_eq!(query("doc", true, false).matcher().ranges("Doc_doc"), vec![0..3, 4..7]);
+        assert!(query("", true, false).matcher().ranges("doc").is_empty());
+    }
+
+    #[test]
+    fn replaces_with_groups_only_in_regex() {
+        assert_eq!(query("doc", true, false).matcher().replace("Doc_doc", "$1"), "$1_$1");
+        assert_eq!(query(r"(\w+)\.txt", true, true).matcher().replace("note.txt", "${1}.md"), "note.md");
+    }
+
+    #[test]
+    fn moves_groups_around() {
+        let matcher = query(r"log-(\d+).tmp", true, true).matcher();
+        assert_eq!(matcher.replace("log-20260101.tmp", "$1-log.tmp"), "20260101-log.tmp");
     }
 
     #[test]

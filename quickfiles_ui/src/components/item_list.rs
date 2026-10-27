@@ -8,6 +8,7 @@ use quickfiles_core::files::QuickItem;
 use crate::components::{EventHandler, TextInput};
 use crate::components::item::item;
 use crate::colors;
+use crate::features::filter::Matcher;
 use crate::structs::{Clipboard, ClipboardOperation};
 
 #[derive(Clone, Debug)]
@@ -27,6 +28,8 @@ pub struct ItemList {
     relative_numbers: bool,
     /// The item being renamed, with the input editing its name
     renaming: Option<(PathBuf, Entity<TextInput>)>,
+    /// Outlines what it matches in the names
+    highlight: Option<Matcher>,
     scroll_handle: Option<UniformListScrollHandle>,
     on_item_clicked: Option<EventHandler<ItemClickedEvent>>
 }
@@ -59,6 +62,11 @@ impl ItemList {
         self
     }
 
+    pub fn highlight(mut self, matcher: Option<Matcher>) -> Self {
+        self.highlight = matcher;
+        self
+    }
+
     pub fn track_scroll(mut self, handle: &UniformListScrollHandle) -> Self {
         self.scroll_handle = Some(handle.clone());
         self
@@ -82,6 +90,7 @@ impl RenderOnce for ItemList {
         let selection = self.selection;
         let clipboard = self.clipboard;
         let renaming = self.renaming;
+        let highlight = self.highlight;
         // Relative numbers need a current row to count from
         let number_origin = current.filter(|_| self.relative_numbers);
         let digits = item_count.to_string().len();
@@ -113,6 +122,7 @@ impl RenderOnce for ItemList {
 
                     item(idx, entry)
                         .name_input(name_input)
+                        .highlights(highlight.as_ref().map(|matcher| matcher.ranges(&item_clone.file_name())).unwrap_or_default())
                         .map(|i| match (marked_bg, is_current) {
                             (Some(bg), true) => i.bg(under_cursor(bg)).border_color(colors::BORDER_COLOR),
                             (Some(bg), false) => i.bg(bg).border_color(colors::BORDER_COLOR),
@@ -185,6 +195,7 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         clipboard: None,
         relative_numbers: false,
         renaming: None,
+        highlight: None,
         scroll_handle: None,
         on_item_clicked: None,
     }

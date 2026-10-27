@@ -15,8 +15,10 @@ pub struct TextChanged(pub String);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpecialKey {
     Enter,
+    ShiftEnter,
     Escape,
     Tab,
+    ShiftTab,
 }
 
 pub struct SpecialKeyPressed(pub SpecialKey);
@@ -87,8 +89,10 @@ impl TextInput {
         let extend = modifiers.shift;
         let selection = self.selection();
         match keystroke.key.as_str() {
+            "enter" if extend => cx.emit(SpecialKeyPressed(SpecialKey::ShiftEnter)),
             "enter" => cx.emit(SpecialKeyPressed(SpecialKey::Enter)),
             "escape" => cx.emit(SpecialKeyPressed(SpecialKey::Escape)),
+            "tab" if extend => cx.emit(SpecialKeyPressed(SpecialKey::ShiftTab)),
             "tab" => cx.emit(SpecialKeyPressed(SpecialKey::Tab)),
             key @ ("left" | "right" | "home" | "end") => {
                 let target = match key {
