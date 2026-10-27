@@ -606,16 +606,25 @@ impl CurrentFolder {
                 cx.notify();
             }
             SpecialKey::Tab => self.rename_next(window, cx),
-            SpecialKey::ShiftTab => {}
+            SpecialKey::ShiftTab => self.rename_prev(window, cx),
         }
     }
 
     /// Renames the current item, then starts renaming the next one.
     fn rename_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish_rename(window, cx);
         let Some(next) = self.current.map(|idx| idx + 1) else { return };
         if next < self.items.read(cx).len() {
+            self.finish_rename(window, cx);
             self.select_index(next, cx);
+            self.start_rename(false, window, cx);
+        }
+    }
+
+    fn rename_prev(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cur) = self.current else { return };
+        if cur > 0 {
+            self.finish_rename(window, cx);
+            self.select_index(cur - 1, cx);
             self.start_rename(false, window, cx);
         }
     }
