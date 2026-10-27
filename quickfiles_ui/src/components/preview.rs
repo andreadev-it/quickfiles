@@ -24,6 +24,8 @@ impl Preview {
         }).detach();
         let clipboard = cx.state().clipboard.clone();
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
+        let show_hidden = cx.state().show_hidden.clone();
+        cx.observe(&show_hidden, |this, _, cx| this.rebuild_items(cx)).detach();
 
         let mut view = Self {
             folder: ShownFolder::default(),
@@ -60,6 +62,9 @@ impl Preview {
         let mut sorted = self.folder.folder()
             .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
+        if !*cx.state().show_hidden.read(cx) {
+            sorted.retain(|item| !item.hidden);
+        }
         sort_items(&mut sorted, &self.tab.read(cx).sort());
         self.items.update(cx, |items, _| *items = sorted);
         cx.notify();

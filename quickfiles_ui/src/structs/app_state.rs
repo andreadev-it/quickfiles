@@ -15,6 +15,7 @@ pub struct AppState {
     pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
+    pub show_hidden: Entity<bool>,
     /// Shared by the tabs, to paste in one the items cut or copied in another
     pub clipboard: Entity<Option<Clipboard>>,
     /// The user's configuration, as loaded at startup
@@ -37,6 +38,7 @@ impl AppState {
             devices,
             sidebar_visible: cx.new(|_| config.sidebar.visible),
             relative_numbers: cx.new(|_| config.relative_numbers),
+            show_hidden: cx.new(|_| config.show_hidden),
             clipboard: cx.new(|_| None),
             config: cx.new(|_| config),
         }
@@ -141,6 +143,13 @@ impl AppState {
     pub fn toggle_relative_numbers(&self, cx: &mut App) {
         self.relative_numbers.update(cx, |enabled, cx| {
             *enabled = !*enabled;
+            cx.notify();
+        })
+    }
+
+    pub fn toggle_hidden(&self, cx: &mut App) {
+        self.show_hidden.update(cx, |shown, cx| {
+            *shown = !*shown;
             cx.notify();
         })
     }

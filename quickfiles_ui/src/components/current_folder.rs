@@ -94,6 +94,8 @@ impl CurrentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let relative_numbers = cx.state().relative_numbers.clone();
         cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
+        let show_hidden = cx.state().show_hidden.clone();
+        cx.observe(&show_hidden, |this, _, cx| this.rebuild_items(cx)).detach();
         let clipboard = cx.state().clipboard.clone();
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
 
@@ -165,6 +167,9 @@ impl CurrentFolder {
         let mut items = self.folder.folder()
             .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
+        if !*cx.state().show_hidden.read(cx) {
+            items.retain(|item| !item.hidden);
+        }
         sort_items(&mut items, &self.tab.read(cx).sort());
         let matcher = self.filter.matcher();
         items.retain(|item| matcher.matches(&item.file_name()));

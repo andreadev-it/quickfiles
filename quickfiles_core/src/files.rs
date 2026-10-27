@@ -22,6 +22,8 @@ pub struct QuickItem {
     pub modified: Option<SystemTime>,
     /// Not every filesystem provides it
     pub created: Option<SystemTime>,
+    /// As the system means it: a name starting with a dot on Unix, an attribute on Windows
+    pub hidden: bool,
 }
 
 impl QuickItem {

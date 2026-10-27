@@ -12,6 +12,7 @@
         "ctrl-t": "quickfiles::AddTab",
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
+        "ctrl-h": "quickfiles::ToggleHiddenFiles",
         "t n": "quickfiles::AddTab",
         "t c": "quickfiles::CloseTab",
         "ctrl-w": "quickfiles::CloseTab",

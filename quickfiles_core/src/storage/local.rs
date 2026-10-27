@@ -1,4 +1,5 @@
-use std::fs::{self, DirEntry, File};
+use std::ffi::OsStr;
+use std::fs::{self, DirEntry, File, Metadata};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use crate::files::{FileOpError, ItemType, LoadDirError, QuickItem};
@@ -64,7 +65,29 @@ fn item_from_entry(entry: DirEntry) -> QuickItem {
         size: metadata.as_ref().map(|meta| meta.len()).unwrap_or_default(),
         modified: metadata.as_ref().and_then(|meta| meta.modified().ok()),
         created: metadata.as_ref().and_then(|meta| meta.created().ok()),
+        hidden: is_hidden(&entry.file_name(), metadata.as_ref()),
     }
+}
+
+/// On Windows only the hidden attribute counts: a leading dot means nothing there.
+#[cfg(windows)]
+fn is_hidden(_: &OsStr, metadata: Option<&Metadata>) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    metadata.is_some_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+/// A leading dot, or the flag set by `chflags hidden`.
+#[cfg(target_os = "macos")]
+fn is_hidden(name: &OsStr, metadata: Option<&Metadata>) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const UF_HIDDEN: u32 = 0x8000;
+    name.as_encoded_bytes().starts_with(b".") || metadata.is_some_and(|metadata| metadata.st_flags() & UF_HIDDEN != 0)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_hidden(name: &OsStr, _: Option<&Metadata>) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
 }
 
 fn same_item(a: &Path, b: &Path) -> bool {

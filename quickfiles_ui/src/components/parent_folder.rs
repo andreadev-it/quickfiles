@@ -19,6 +19,8 @@ impl ParentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let clipboard = cx.state().clipboard.clone();
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
+        let show_hidden = cx.state().show_hidden.clone();
+        cx.observe(&show_hidden, |this, _, cx| this.rebuild_items(cx)).detach();
         let mut view = Self {
             parent: ShownFolder::default(),
             items: cx.new(|_| vec![]),
@@ -58,8 +60,13 @@ impl ParentFolder {
             .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
         let tab = self.tab.read(cx);
+        let path = tab.path();
+        // The current folder stays visible, even if hidden
+        if !*cx.state().show_hidden.read(cx) {
+            items.retain(|item| !item.hidden || item.path == path);
+        }
         sort_items(&mut items, &tab.sort());
-        self.current = current_position(&items, &tab.path());
+        self.current = current_position(&items, &path);
         self.items.update(cx, |current, _| *current = items);
         if let Some(idx) = self.current {
             self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);

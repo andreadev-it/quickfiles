@@ -27,6 +27,8 @@ pub enum ConfigError {
 pub struct Config {
     pub start_folder: Option<String>,
     pub relative_numbers: bool,
+    /// Whether the items whose name starts with a dot are shown
+    pub show_hidden: bool,
     pub sidebar: SidebarConfig,
     pub markers: MarkersConfig,
     pub selection: SelectionConfig,
@@ -107,6 +109,7 @@ impl Default for Config {
         Self {
             start_folder: home,
             relative_numbers: false,
+            show_hidden: false,
             sidebar: SidebarConfig::default(),
             markers: MarkersConfig::default(),
             selection: SelectionConfig::default(),
