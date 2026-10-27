@@ -1,4 +1,5 @@
 pub mod files;
+pub mod filter;
 pub mod tabs;
 pub mod markers;
 pub mod devices;

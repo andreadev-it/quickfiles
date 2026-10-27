@@ -11,6 +11,7 @@ use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset,
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
+use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
 use crate::components::{Search, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
@@ -79,8 +80,8 @@ pub struct CurrentFolder {
     tab_observer: Subscription,
     scroll_handle: UniformListScrollHandle,
     search: Option<Entity<Search>>,
-    /// Only the items whose name contains it are shown; empty shows them all
-    filter: String,
+    /// Only the items whose name it matches are shown
+    filter: SearchQuery,
     /// The item being renamed, with the input editing its name
     renaming: Option<(PathBuf, Entity<TextInput>)>,
     /// Exposed focus handle to allow the app root to focus the current folder
@@ -106,7 +107,7 @@ impl CurrentFolder {
             tab,
             scroll_handle: UniformListScrollHandle::new(),
             search: None,
-            filter: String::new(),
+            filter: SearchQuery::default(),
             renaming: None,
             focus_handle: cx.focus_handle()
         };
@@ -165,8 +166,8 @@ impl CurrentFolder {
             .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
         sort_items(&mut items, &self.tab.read(cx).sort());
-        let filter = self.filter.to_lowercase();
-        items.retain(|item| item.file_name().to_lowercase().contains(&filter));
+        let matcher = self.filter.matcher();
+        items.retain(|item| matcher.matches(&item.file_name()));
         self.items.update(cx, |current, _| *current = items);
         self.sync_selection(cx);
         cx.notify();
@@ -551,8 +552,8 @@ impl CurrentFolder {
         cx.notify();
     }
 
-    fn on_search_changed(&mut self, _: Entity<Search>, SearchChanged(text): &SearchChanged, cx: &mut Context<Self>) {
-        self.filter = text.clone();
+    fn on_search_changed(&mut self, _: Entity<Search>, SearchChanged(query): &SearchChanged, cx: &mut Context<Self>) {
+        self.filter = query.clone();
         self.rebuild_items(cx);
     }
 
@@ -652,7 +653,7 @@ impl CurrentFolder {
         if self.search.take().is_none() {
             return;
         }
-        self.filter.clear();
+        self.filter = SearchQuery::default();
         self.rebuild_items(cx);
     }
 }

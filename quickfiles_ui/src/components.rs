@@ -16,6 +16,7 @@ mod key_hint;
 pub(crate) mod preview;
 mod text_input;
 mod search;
+mod toggle_button;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -30,6 +31,7 @@ pub use devices_panel::DevicesPanel;
 pub use sidebar_section::SidebarSection;
 pub use key_hint::KeyHint;
 pub use text_input::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput};
+pub use toggle_button::ToggleButton;
 pub use search::{Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;
