@@ -44,6 +44,10 @@ pub const TEXT_COLOR_DIR: Hsla = Hsla {
     h: 0.3, s: 1.0, l: 0.5, a: 1.0
 };
 
+pub const CURSOR: Hsla = Hsla {
+    h: 0.55, s: 1.0, l: 0.6, a: 1.0
+};
+
 pub const BORDER_COLOR: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 0.3, a: 1.0
 };

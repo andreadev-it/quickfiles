@@ -37,6 +37,7 @@
         "'": "operator::GoToMarker",
         "\"": "operator::DeleteMarker",
         "space": "current_folder::ToggleSelection",
+        "/": "current_folder::OpenSearch",
         "ctrl-a": ["current_folder::SelectAll", { "kind": "all" }],
         "ctrl-alt-a": ["current_folder::SelectAll", { "kind": "files" }],
         "ctrl-shift-a": ["current_folder::SelectAll", { "kind": "folders" }],

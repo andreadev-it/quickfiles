@@ -37,6 +37,9 @@ pub fn default_count() -> usize {
     1
 }
 
+/// Key context of text fields: inside it keystrokes reach the field, not the keymap.
+pub const TEXT_INPUT_CONTEXT: &str = "TextInput";
+
 const DEFAULT_KEYMAP_PATH: &str = "keymaps/default.json";
 const USER_KEYMAP_FILE: &str = "keymap.json";
 
@@ -61,6 +64,9 @@ pub fn init(cx: &mut App) {
     cx.intercept_keystrokes(move |event, window, cx| {
         let key = key_name(&event.keystroke);
         if STANDALONE_MODIFIERS.contains(&key.as_str()) {
+            return;
+        }
+        if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT)) {
             return;
         }
         let contexts = active_contexts(&keymap, &event.context_stack);

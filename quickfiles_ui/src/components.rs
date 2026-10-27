@@ -14,6 +14,8 @@ mod devices_panel;
 mod sidebar_section;
 mod key_hint;
 pub(crate) mod preview;
+mod text_input;
+mod search;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -27,5 +29,7 @@ pub use markers_panel::MarkersPanel;
 pub use devices_panel::DevicesPanel;
 pub use sidebar_section::SidebarSection;
 pub use key_hint::KeyHint;
+pub use text_input::{TextChanged, TextInput};
+pub use search::{Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

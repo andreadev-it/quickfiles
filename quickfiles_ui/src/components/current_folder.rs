@@ -12,8 +12,9 @@ use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 use crate::input::counted_actions;
+use crate::components::{Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -69,6 +70,9 @@ pub struct CurrentFolder {
     // The selection of the tab changes without events: redraw on its notifications
     tab_observer: Subscription,
     scroll_handle: UniformListScrollHandle,
+    search: Option<Entity<Search>>,
+    /// Only the items whose name contains it are shown; empty shows them all
+    filter: String,
     /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
 }
@@ -91,6 +95,8 @@ impl CurrentFolder {
             tab_observer: cx.observe(&tab, |_, _, cx| cx.notify()),
             tab,
             scroll_handle: UniformListScrollHandle::new(),
+            search: None,
+            filter: String::new(),
             focus_handle: cx.focus_handle()
         };
         view.on_path_changed(path, cx);
@@ -123,6 +129,7 @@ impl CurrentFolder {
     }
 
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.close_search(cx);
         ShownFolder::show(self, Some(path), cx);
     }
 
@@ -146,6 +153,8 @@ impl CurrentFolder {
             .map(|folder| folder.read(cx).items().to_vec())
             .unwrap_or_default();
         sort_items(&mut items, &self.tab.read(cx).sort());
+        let filter = self.filter.to_lowercase();
+        items.retain(|item| item.file_name().to_lowercase().contains(&filter));
         self.items.update(cx, |current, _| *current = items);
         self.sync_selection(cx);
         cx.notify();
@@ -330,8 +339,13 @@ impl CurrentFolder {
         cx.notify();
     }
 
+    /// Clears the selection or, when there is none, closes the search.
     fn clear_selection(&mut self, _: &ClearSelection, _: &mut Window, cx: &mut Context<Self>) {
-        self.tab.update(cx, |tab, cx| tab.clear_selection(cx));
+        if self.tab.read(cx).selection().is_empty() {
+            self.close_search(cx);
+        } else {
+            self.tab.update(cx, |tab, cx| tab.clear_selection(cx));
+        }
         cx.notify();
     }
 
@@ -512,6 +526,42 @@ impl FolderPanel for CurrentFolder {
     }
 }
 
+impl CurrentFolder {
+    fn open_search(&mut self, _: &OpenSearch, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.search.get_or_insert_with(|| {
+            let search = cx.new(Search::new);
+            cx.subscribe_in(&search, window, Self::on_search_dismissed).detach();
+            cx.subscribe(&search, Self::on_search_changed).detach();
+            cx.subscribe_in(&search, window, Self::on_search_confirmed).detach();
+            search
+        });
+        window.focus(&search.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn on_search_changed(&mut self, _: Entity<Search>, SearchChanged(text): &SearchChanged, cx: &mut Context<Self>) {
+        self.filter = text.clone();
+        self.rebuild_items(cx);
+    }
+
+    fn on_search_confirmed(&mut self, _: &Entity<Search>, _: &SearchConfirmed, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+    }
+
+    fn on_search_dismissed(&mut self, _: &Entity<Search>, _: &SearchDismissed, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_search(cx);
+        window.focus(&self.focus_handle, cx);
+    }
+
+    fn close_search(&mut self, cx: &mut Context<Self>) {
+        if self.search.take().is_none() {
+            return;
+        }
+        self.filter.clear();
+        self.rebuild_items(cx);
+    }
+}
+
 impl Focusable for CurrentFolder {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -554,10 +604,12 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::copy_items))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::clear_clipboard))
+            .on_action(cx.listener(Self::open_search))
             .flex()
             .flex_col()
             .flex_grow(2.0)
             .flex_basis(px(0.0))
+            .children(self.search.clone())
             .when(
                 is_empty,
                 |el| el.child(
