@@ -1,6 +1,7 @@
-use gpui::{Div, ElementId, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
+use gpui::{Div, ElementId, Entity, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::colors;
+use crate::components::TextInput;
 
 #[derive(IntoElement)]
 pub struct Item {
@@ -8,6 +9,8 @@ pub struct Item {
     div: Stateful<Div>,
     /// Number shown before the name, and the digits to reserve for it
     line_number: Option<(usize, usize)>,
+    /// Shown in place of the name while it is being edited
+    name_input: Option<Entity<TextInput>>,
 }
 
 impl Item {
@@ -15,6 +18,11 @@ impl Item {
     /// so that the names of all the rows line up.
     pub fn line_number(mut self, number: usize, digits: usize) -> Self {
         self.line_number = Some((number, digits));
+        self
+    }
+
+    pub fn name_input(mut self, input: Option<Entity<TextInput>>) -> Self {
+        self.name_input = input;
         self
     }
 }
@@ -57,7 +65,10 @@ impl RenderOnce for Item {
                     .font_weight(FontWeight::NORMAL)
                     .child(number.to_string())
             ))
-            .child(self.entry.file_name().into_owned())
+            .map(|d| match self.name_input {
+                Some(input) => d.child(div().flex_1().child(input)),
+                None => d.child(self.entry.file_name().into_owned()),
+            })
     }
 }
 
@@ -66,5 +77,6 @@ pub fn item(id: impl Into<ElementId>, entry: QuickItem) -> Item {
         entry,
         div: div().id(id),
         line_number: None,
+        name_input: None,
     }
 }

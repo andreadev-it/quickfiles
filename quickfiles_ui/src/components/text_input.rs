@@ -11,6 +11,16 @@ const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub struct TextChanged(pub String);
 
+/// Keys the input doesn't use itself: what they mean is up to its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialKey {
+    Enter,
+    Escape,
+    Tab,
+}
+
+pub struct SpecialKeyPressed(pub SpecialKey);
+
 /// A single line of editable text, for searches and renames.
 pub struct TextInput {
     text: String,
@@ -28,6 +38,7 @@ pub struct TextInput {
 }
 
 impl EventEmitter<TextChanged> for TextInput {}
+impl EventEmitter<SpecialKeyPressed> for TextInput {}
 
 impl TextInput {
     pub fn new(text: impl Into<String>, cx: &mut Context<Self>) -> Self {
@@ -56,6 +67,16 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Selects `range`, leaving the cursor at its end.
+    pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        if !self.text.is_char_boundary(range.start) || !self.text.is_char_boundary(range.end) {
+            return;
+        }
+        self.anchor = range.start;
+        self.cursor = range.end;
+        cx.notify();
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
@@ -66,6 +87,9 @@ impl TextInput {
         let extend = modifiers.shift;
         let selection = self.selection();
         match keystroke.key.as_str() {
+            "enter" => cx.emit(SpecialKeyPressed(SpecialKey::Enter)),
+            "escape" => cx.emit(SpecialKeyPressed(SpecialKey::Escape)),
+            "tab" => cx.emit(SpecialKeyPressed(SpecialKey::Tab)),
             key @ ("left" | "right" | "home" | "end") => {
                 let target = match key {
                     "home" => 0,

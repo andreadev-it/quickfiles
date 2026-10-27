@@ -1,5 +1,5 @@
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, ParentElement, Render, Window, div, prelude::*};
-use crate::components::{TextChanged, TextInput};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Window};
+use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput};
 
 pub struct SearchChanged(pub String);
 
@@ -20,16 +20,12 @@ impl Search {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&input, |_, _, TextChanged(text), cx| cx.emit(SearchChanged(text.clone()))).detach();
+        cx.subscribe(&input, |_, _, SpecialKeyPressed(key), cx| match key {
+            SpecialKey::Enter => cx.emit(SearchConfirmed),
+            SpecialKey::Escape => cx.emit(SearchDismissed),
+            SpecialKey::Tab => {}
+        }).detach();
         Self { input }
-    }
-
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.unparse().as_str() {
-            "escape" => cx.emit(SearchDismissed),
-            "enter" => cx.emit(SearchConfirmed),
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 }
 
@@ -40,9 +36,7 @@ impl Focusable for Search {
 }
 
 impl Render for Search {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .on_key_down(cx.listener(Self::key_down))
-            .child(self.input.clone())
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.input.clone()
     }
 }

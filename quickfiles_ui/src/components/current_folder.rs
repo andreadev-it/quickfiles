@@ -12,7 +12,7 @@ use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 use crate::input::counted_actions;
-use crate::components::{Search, SearchChanged, SearchConfirmed, SearchDismissed};
+use crate::components::{Search, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch]);
 
@@ -37,6 +37,14 @@ pub enum SelectionKind {
 pub struct SelectAll {
     #[serde(default)]
     pub kind: SelectionKind,
+}
+
+/// Edits the current item's name; `clear_name` empties it up to the extension.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = current_folder)]
+pub struct Rename {
+    #[serde(default)]
+    pub clear_name: bool,
 }
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
@@ -73,6 +81,8 @@ pub struct CurrentFolder {
     search: Option<Entity<Search>>,
     /// Only the items whose name contains it are shown; empty shows them all
     filter: String,
+    /// The item being renamed, with the input editing its name
+    renaming: Option<(PathBuf, Entity<TextInput>)>,
     /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
 }
@@ -97,6 +107,7 @@ impl CurrentFolder {
             scroll_handle: UniformListScrollHandle::new(),
             search: None,
             filter: String::new(),
+            renaming: None,
             focus_handle: cx.focus_handle()
         };
         view.on_path_changed(path, cx);
@@ -130,6 +141,7 @@ impl CurrentFolder {
 
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_search(cx);
+        self.renaming = None;
         ShownFolder::show(self, Some(path), cx);
     }
 
@@ -553,6 +565,89 @@ impl CurrentFolder {
         window.focus(&self.focus_handle, cx);
     }
 
+    fn rename(&mut self, action: &Rename, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_rename(action.clear_name, window, cx);
+    }
+
+    fn start_rename(&mut self, clear_name: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.selected_item(cx) else { return };
+        let name = item.file_name().into_owned();
+        // A leading dot starts a hidden name, not an extension
+        let stem_len = match name.rfind('.') {
+            Some(dot) if dot > 0 && !item.is_dir() => dot,
+            _ => name.len(),
+        };
+        let input = cx.new(|cx| {
+            // Slicing at a '.' or at the end is on a char boundary
+            let (text, selected) = if clear_name { (&name[stem_len..], 0..0) } else { (name.as_str(), 0..stem_len) };
+            let mut input = TextInput::new(text, cx);
+            input.select(selected, cx);
+            input
+        });
+        cx.subscribe_in(&input, window, Self::on_rename_key).detach();
+        window.focus(&input.focus_handle(cx), cx);
+        self.renaming = Some((item.path, input));
+        cx.notify();
+    }
+
+    fn on_rename_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            SpecialKey::Enter => self.finish_rename(window, cx),
+            SpecialKey::Escape => {
+                self.renaming = None;
+                window.focus(&self.focus_handle, cx);
+                cx.notify();
+            }
+            SpecialKey::Tab => self.rename_next(window, cx),
+        }
+    }
+
+    /// Renames the current item, then starts renaming the next one.
+    fn rename_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_rename(window, cx);
+        let Some(next) = self.current.map(|idx| idx + 1) else { return };
+        if next < self.items.read(cx).len() {
+            self.select_index(next, cx);
+            self.start_rename(false, window, cx);
+        }
+    }
+
+    /// Renames the item to the input's name, keeping it the current one.
+    /// An empty name, or one with a path separator, is ignored.
+    fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((from, input)) = self.renaming.take() else { return };
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+
+        let new_name = input.read(cx).text().to_string();
+        if new_name.is_empty() || new_name == "." || new_name == ".." || new_name.contains(std::path::is_separator) {
+            return;
+        }
+        let to = from.with_file_name(&new_name);
+        if to == from {
+            return;
+        }
+        let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
+        let tab = self.tab.downgrade();
+        let folder = self.folder.folder().map(|folder| folder.downgrade());
+        daemon::move_item(from.clone(), to, false, move |result, cx| {
+            match result {
+                // Unless the user already moved on, the renamed item stays the current one
+                Ok(()) => {
+                    let _ = tab.update(cx, |tab, cx| {
+                        if tab.selected() == old_name {
+                            tab.select(Some(new_name), cx);
+                        }
+                    });
+                }
+                Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
+            }
+            if let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
+                reload_folder(&folder, cx);
+            }
+        }, cx);
+    }
+
     fn close_search(&mut self, cx: &mut Context<Self>) {
         if self.search.take().is_none() {
             return;
@@ -605,6 +700,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::clear_clipboard))
             .on_action(cx.listener(Self::open_search))
+            .on_action(cx.listener(Self::rename))
             .flex()
             .flex_col()
             .flex_grow(2.0)
@@ -629,6 +725,7 @@ impl Render for CurrentFolder {
                     .selection(selection)
                     .clipboard(cx.state().clipboard.read(cx).clone())
                     .relative_numbers(*cx.state().relative_numbers.read(cx))
+                    .renaming(self.renaming.clone())
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
                         move |evt, _, cx| {
