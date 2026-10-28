@@ -6,13 +6,23 @@ use gpui::Context;
 use quickfiles_core::paths::data_dir;
 
 const MARKERS_FILE: &str = "markers";
+pub const DEFAULT_MARKER_ICON: &str = "bookmark";
+
+/// A remembered folder, under a letter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    pub letter: char,
+    /// Name of an icon of `assets/icons`; an unknown one is kept, and shown as the default
+    pub icon: String,
+    pub path: PathBuf,
+}
 
 /// Markers: remembered folders by letter (a-z, A-Z), in the user's order: the order of the file, with new
 /// markers at the end. They are saved in the data folder, one per line:
-/// the letter, a space and the path ("d /home/me/Downloads").
+/// the letter, the icon and the path, separated by a space ("d download /home/me/Downloads").
 #[derive(Debug, Default)]
 pub struct Markers {
-    markers: Vec<(char, PathBuf)>,
+    markers: Vec<Marker>,
 }
 
 impl Markers {
@@ -37,31 +47,34 @@ impl Markers {
     }
 
     pub fn get(&self, letter: char) -> Option<&PathBuf> {
-        self.markers.iter().find(|(l, _)| *l == letter).map(|(_, path)| path)
+        self.markers.iter().find(|marker| marker.letter == letter).map(|marker| &marker.path)
     }
 
-    /// Sets the marker of `letter`, keeping its place if it already exists.
+    /// Sets the marker of `letter`, keeping its place and its icon if it already exists.
     /// Characters other than letters are ignored.
     pub fn set(&mut self, letter: char, path: PathBuf, cx: &mut Context<Self>) {
         if !is_marker_letter(letter) {
             return;
         }
-        insert_or_replace(&mut self.markers, letter, path);
+        match self.markers.iter_mut().find(|marker| marker.letter == letter) {
+            Some(marker) => marker.path = path,
+            None => self.markers.push(Marker { letter, icon: DEFAULT_MARKER_ICON.into(), path }),
+        }
         self.save();
         cx.notify();
     }
 
     pub fn delete(&mut self, letter: char, cx: &mut Context<Self>) {
         let len = self.markers.len();
-        self.markers.retain(|(l, _)| *l != letter);
+        self.markers.retain(|marker| marker.letter != letter);
         if self.markers.len() != len {
             self.save();
             cx.notify();
         }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (char, &PathBuf)> {
-        self.markers.iter().map(|(letter, path)| (*letter, path))
+    pub fn iter(&self) -> impl Iterator<Item = &Marker> {
+        self.markers.iter()
     }
 
     /// Writes all the markers to the file, creating its folder if needed.
@@ -79,14 +92,6 @@ impl Markers {
     }
 }
 
-/// Replaces the marker of `letter` in its place, or adds it at the end.
-fn insert_or_replace(markers: &mut Vec<(char, PathBuf)>, letter: char, path: PathBuf) {
-    match markers.iter_mut().find(|(l, _)| *l == letter) {
-        Some(entry) => entry.1 = path,
-        None => markers.push((letter, path)),
-    }
-}
-
 /// Markers use the letters; digits are for the devices.
 pub fn is_marker_letter(c: char) -> bool {
     c.is_ascii_alphabetic()
@@ -98,47 +103,61 @@ fn file_path() -> Option<PathBuf> {
 
 /// Reads one marker per line, in order. Empty lines are ignored, invalid ones
 /// are reported and skipped, and a letter used twice keeps its first place
-/// and its last path.
-fn parse(source: &str) -> Vec<(char, PathBuf)> {
-    let mut markers = Vec::new();
+/// and its last icon and path.
+fn parse(source: &str) -> Vec<Marker> {
+    let mut markers: Vec<Marker> = Vec::new();
     for line in source.lines().filter(|line| !line.trim().is_empty()) {
-        let mut chars = line.chars();
-        let letter = chars.next().filter(|letter| is_marker_letter(*letter));
-        let path = chars.as_str().strip_prefix(' ').filter(|path| !path.is_empty());
-        match letter.zip(path) {
-            Some((letter, path)) => {
-                insert_or_replace(&mut markers, letter, PathBuf::from(path));
-            }
-            None => eprintln!("Ignoring the invalid marker line \"{line}\""),
+        let Some(marker) = parse_line(line) else {
+            eprintln!("Ignoring the invalid marker line \"{line}\"");
+            continue;
+        };
+        match markers.iter_mut().find(|m| m.letter == marker.letter) {
+            Some(existing) => *existing = marker,
+            None => markers.push(marker),
         }
     }
     markers
 }
 
-fn to_text(markers: &[(char, PathBuf)]) -> String {
+/// "d download /home/me/Downloads". The older lines without the icon
+/// ("d /home/me/Downloads") take the default one: a path has a separator, an icon never.
+fn parse_line(line: &str) -> Option<Marker> {
+    let mut chars = line.chars();
+    let letter = chars.next().filter(|letter| is_marker_letter(*letter))?;
+    let rest = chars.as_str().strip_prefix(' ').filter(|rest| !rest.is_empty())?;
+    let (icon, path) = match rest.split_once(' ') {
+        Some((icon, path)) if !icon.contains(std::path::is_separator) && !path.is_empty() => (icon, path),
+        _ => (DEFAULT_MARKER_ICON, rest),
+    };
+    Some(Marker { letter, icon: icon.into(), path: PathBuf::from(path) })
+}
+
+fn to_text(markers: &[Marker]) -> String {
     markers
         .iter()
-        .map(|(letter, path)| format!("{letter} {}\n", path.display()))
+        .map(|marker| format!("{} {} {}\n", marker.letter, marker.icon, marker.path.display()))
         .collect()
 }
 
 /// The user folders that exist, each under a letter recalling its name.
-fn default_markers() -> Vec<(char, PathBuf)> {
+fn default_markers() -> Vec<Marker> {
     let Some(dirs) = UserDirs::new() else {
         return Vec::new();
     };
     [
-        ('h', Some(dirs.home_dir())),
-        ('d', dirs.download_dir()),
-        ('o', dirs.document_dir()),
-        ('k', dirs.desktop_dir()),
-        ('p', dirs.picture_dir()),
-        ('m', dirs.audio_dir()),
-        ('v', dirs.video_dir()),
+        ('h', "folder", Some(dirs.home_dir())),
+        ('d', "download", dirs.download_dir()),
+        ('o', "folder", dirs.document_dir()),
+        ('k', "desktop", dirs.desktop_dir()),
+        ('p', "images", dirs.picture_dir()),
+        ('m', "music", dirs.audio_dir()),
+        ('v', "video", dirs.video_dir()),
     ]
     .into_iter()
-    .filter_map(|(letter, dir)| dir.filter(|dir| dir.is_dir()).map(|dir| (letter, dir)))
-    .map(|(letter, dir)| (letter, dir.to_path_buf()))
+    .filter_map(|(letter, icon, dir)| {
+        let dir = dir.filter(|dir| dir.is_dir())?;
+        Some(Marker { letter, icon: icon.into(), path: dir.to_path_buf() })
+    })
     .collect()
 }
 
@@ -146,27 +165,37 @@ fn default_markers() -> Vec<(char, PathBuf)> {
 mod tests {
     use super::*;
 
+    fn marker(letter: char, icon: &str, path: &str) -> Marker {
+        Marker { letter, icon: icon.into(), path: PathBuf::from(path) }
+    }
+
     #[test]
-    fn parses_letters_and_paths_with_spaces() {
-        let markers = parse("b /home/me/My Documents\n\na /tmp\n");
+    fn parses_letters_icons_and_paths_with_spaces() {
+        let markers = parse("b folder /home/me/My Documents\n\na images /tmp\n");
         assert_eq!(markers, [
-            ('b', PathBuf::from("/home/me/My Documents")),
-            ('a', PathBuf::from("/tmp")),
+            marker('b', "folder", "/home/me/My Documents"),
+            marker('a', "images", "/tmp"),
         ]);
     }
 
     #[test]
+    fn lines_without_icon_take_the_default() {
+        let markers = parse("b /home/me/My Documents\n");
+        assert_eq!(markers, [marker('b', DEFAULT_MARKER_ICON, "/home/me/My Documents")]);
+    }
+
+    #[test]
     fn skips_invalid_lines_and_keeps_the_last_duplicate_in_the_first_place() {
-        let markers = parse("ab /no-space-after-letter\nc\n /no-letter\n1 /digit\nd /first\ne /other\nd /second\n");
+        let markers = parse("ab /no-space-after-letter\nc\n /no-letter\n1 /digit\nd folder /first\ne folder /other\nd video /second\n");
         assert_eq!(markers, [
-            ('d', PathBuf::from("/second")),
-            ('e', PathBuf::from("/other")),
+            marker('d', "video", "/second"),
+            marker('e', "folder", "/other"),
         ]);
     }
 
     #[test]
     fn text_is_read_back_unchanged() {
-        let text = "b /home/me\na /home/me/My Documents\n";
+        let text = "b bookmark /home/me\na folder /home/me/My Documents\n";
         assert_eq!(to_text(&parse(text)), text);
     }
 }

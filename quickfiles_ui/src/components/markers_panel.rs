@@ -2,10 +2,10 @@ use gpui::{Entity, InteractiveElement, MouseButton, ParentElement, Render, Style
 
 use quickfiles_core::config::Config;
 use crate::colors;
-use crate::components::{KeyHint, SidebarSection};
+use crate::components::{Icon, KeyHint, SidebarSection, icon_exists};
 use crate::features::markers::navigate_to_marker;
 use crate::input::{self, InputState, Operator};
-use crate::structs::{Markers, StateExtension};
+use crate::structs::{DEFAULT_MARKER_ICON, Markers, StateExtension};
 
 pub struct MarkersPanel {
     markers: Entity<Markers>,
@@ -32,7 +32,10 @@ impl Render for MarkersPanel {
             self.input_state.read(cx).pending_operator(),
             Some(Operator::GoToMarker | Operator::DeleteMarker)
         );
-        let rows = self.markers.read(cx).iter().map(|(letter, path)| {
+        let rows = self.markers.read(cx).iter().map(|marker| {
+            let letter = marker.letter;
+            let path = &marker.path;
+            let icon = if icon_exists(&marker.icon) { marker.icon.as_str() } else { DEFAULT_MARKER_ICON };
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
                 .id(("marker", letter as u64))
@@ -40,8 +43,10 @@ impl Render for MarkersPanel {
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| navigate_to_marker(letter, cx))
                 .flex()
                 .flex_row()
+                .items_center()
                 .gap_2()
                 .px_2()
+                .child(Icon::new(icon.to_string(), colors::TEXT))
                 .child(
                     // Ellipsis at the start keeps the end of the path visible
                     div()
