@@ -682,15 +682,23 @@ impl CurrentFolder {
             .filter(|(to, from, _)| to != from)
             .collect();
         let folder = self.folder.folder().map(|folder| folder.downgrade());
+        let view = cx.entity().downgrade();
         let remaining = Rc::new(Cell::new(renames.len()));
         for (to, from, new_name) in renames {
             let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
             let tab = self.tab.downgrade();
+            let view = view.clone();
             let folder = folder.clone();
             let remaining = remaining.clone();
-            daemon::move_item(from.clone(), to, false, move |result, cx| {
+            daemon::move_item(from.clone(), to.clone(), false, move |result, cx| {
                 match result {
                     Ok(()) if select_renamed => {
+                        // Selecting a name the list doesn't have yet would fall back to the first item
+                        let _ = view.update(cx, |this, cx| this.items.update(cx, |items, _| {
+                            if let Some(item) = items.iter_mut().find(|item| item.path == from) {
+                                item.path = to;
+                            }
+                        }));
                         let _ = tab.update(cx, |tab, cx| {
                             if tab.selected() == old_name {
                                 tab.select(Some(new_name), cx);
