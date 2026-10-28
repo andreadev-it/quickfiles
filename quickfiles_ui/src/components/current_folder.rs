@@ -94,6 +94,10 @@ impl CurrentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
         let relative_numbers = cx.state().relative_numbers.clone();
         cx.observe(&relative_numbers, |_, _, cx| cx.notify()).detach();
+        let show_size = cx.state().show_size.clone();
+        cx.observe(&show_size, |_, _, cx| cx.notify()).detach();
+        let show_date = cx.state().show_date.clone();
+        cx.observe(&show_date, |_, _, cx| cx.notify()).detach();
         let show_hidden = cx.state().show_hidden.clone();
         cx.observe(&show_hidden, |this, _, cx| this.rebuild_items(cx)).detach();
         let clipboard = cx.state().clipboard.clone();
@@ -796,6 +800,7 @@ impl Render for CurrentFolder {
                     .selection(selection)
                     .clipboard(cx.state().clipboard.read(cx).clone())
                     .relative_numbers(*cx.state().relative_numbers.read(cx))
+                    .columns(*cx.state().show_size.read(cx), *cx.state().show_date.read(cx))
                     .renaming(self.renaming.clone())
                     .highlight(highlight)
                     .track_scroll(&self.scroll_handle)

@@ -6,6 +6,7 @@ pub mod devices;
 pub mod sidebar;
 pub mod relative_numbers;
 pub mod hidden_files;
+pub mod columns;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);
@@ -13,4 +14,5 @@ pub fn init(cx: &mut gpui::App) {
     sidebar::init(cx);
     relative_numbers::init(cx);
     hidden_files::init(cx);
+    columns::init(cx);
 }

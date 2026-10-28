@@ -8,6 +8,7 @@ use quickfiles_core::files::QuickItem;
 use crate::components::{EventHandler, TextInput};
 use crate::components::item::item;
 use crate::colors;
+use crate::features::files::{format_date, format_size};
 use crate::features::filter::Matcher;
 use crate::structs::{Clipboard, ClipboardOperation};
 
@@ -26,6 +27,8 @@ pub struct ItemList {
     selection: BTreeSet<PathBuf>,
     clipboard: Option<Clipboard>,
     relative_numbers: bool,
+    show_size: bool,
+    show_date: bool,
     /// The item being renamed, with the input editing its name
     renaming: Option<(PathBuf, Entity<TextInput>)>,
     /// Outlines what it matches in the names
@@ -54,6 +57,13 @@ impl ItemList {
     /// the current row shows its own number.
     pub fn relative_numbers(mut self, enabled: bool) -> Self {
         self.relative_numbers = enabled;
+        self
+    }
+
+    /// Shows the size and the modification date after the names.
+    pub fn columns(mut self, show_size: bool, show_date: bool) -> Self {
+        self.show_size = show_size;
+        self.show_date = show_date;
         self
     }
 
@@ -91,6 +101,7 @@ impl RenderOnce for ItemList {
         let clipboard = self.clipboard;
         let renaming = self.renaming;
         let highlight = self.highlight;
+        let (show_size, show_date) = (self.show_size, self.show_date);
         // Relative numbers need a current row to count from
         let number_origin = current.filter(|_| self.relative_numbers);
         let digits = item_count.to_string().len();
@@ -122,6 +133,9 @@ impl RenderOnce for ItemList {
 
                     item(idx, entry)
                         .name_input(name_input)
+                        // Folders have no meaningful size: their column stays empty
+                        .size(show_size.then(|| if item_clone.is_dir() { "".into() } else { format_size(item_clone.size).into() }))
+                        .date(show_date.then(|| item_clone.modified.map(format_date).unwrap_or_default().into()))
                         .highlights(highlight.as_ref().map(|matcher| matcher.ranges(&item_clone.file_name())).unwrap_or_default())
                         .map(|i| match (marked_bg, is_current) {
                             (Some(bg), true) => i.bg(under_cursor(bg)).border_color(colors::BORDER_COLOR),
@@ -194,6 +208,8 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         selection: BTreeSet::new(),
         clipboard: None,
         relative_numbers: false,
+        show_size: false,
+        show_date: false,
         renaming: None,
         highlight: None,
         scroll_handle: None,

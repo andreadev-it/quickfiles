@@ -1,5 +1,5 @@
 use std::ops::Range;
-use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, rems};
+use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Rems, SharedString, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::colors;
 use crate::components::TextInput;
@@ -14,6 +14,9 @@ pub struct Item {
     name_input: Option<Entity<TextInput>>,
     /// Byte ranges of the name to outline
     highlights: Vec<Range<usize>>,
+    /// Columns after the name, shown when set even if empty, so that they line up
+    size: Option<SharedString>,
+    date: Option<SharedString>,
 }
 
 impl Item {
@@ -21,6 +24,16 @@ impl Item {
     /// so that the names of all the rows line up.
     pub fn line_number(mut self, number: usize, digits: usize) -> Self {
         self.line_number = Some((number, digits));
+        self
+    }
+
+    pub fn size(mut self, size: Option<SharedString>) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn date(mut self, date: Option<SharedString>) -> Self {
+        self.date = date;
         self
     }
 
@@ -73,10 +86,13 @@ impl RenderOnce for Item {
                     .font_weight(FontWeight::NORMAL)
                     .child(number.to_string())
             ))
-            .map(|d| match self.name_input {
-                Some(input) => d.child(div().flex_1().child(input)),
+            // Long names are cut, so the row stays one line and the columns stay visible
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().map(|d| match self.name_input {
+                Some(input) => d.child(input),
                 None => d.child(name_with_highlights(self.entry.file_name().into_owned(), self.highlights)),
-            })
+            }))
+            .when_some(self.size, |d, size| d.child(column(size, rems(5.))))
+            .when_some(self.date, |d, date| d.child(column(date, rems(8.5))))
     }
 }
 
@@ -87,7 +103,19 @@ pub fn item(id: impl Into<ElementId>, entry: QuickItem) -> Item {
         line_number: None,
         name_input: None,
         highlights: Vec::new(),
+        size: None,
+        date: None,
     }
+}
+
+fn column(text: SharedString, width: Rems) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w(width)
+        .text_right()
+        .text_color(colors::TEXT_MUTED)
+        .font_weight(FontWeight::NORMAL)
+        .child(text)
 }
 
 /// The name, with an outline drawn over each highlighted range so the letters don't move.

@@ -29,6 +29,9 @@ pub struct Config {
     pub relative_numbers: bool,
     /// Whether the items whose name starts with a dot are shown
     pub show_hidden: bool,
+    /// Columns shown next to the names in the current folder
+    pub show_size: bool,
+    pub show_date: bool,
     pub sidebar: SidebarConfig,
     pub markers: MarkersConfig,
     pub selection: SelectionConfig,
@@ -110,6 +113,8 @@ impl Default for Config {
             start_folder: home,
             relative_numbers: false,
             show_hidden: false,
+            show_size: false,
+            show_date: false,
             sidebar: SidebarConfig::default(),
             markers: MarkersConfig::default(),
             selection: SelectionConfig::default(),

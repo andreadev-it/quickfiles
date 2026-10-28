@@ -13,6 +13,8 @@
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
         "ctrl-h": "quickfiles::ToggleHiddenFiles",
+        "z s": "quickfiles::ToggleSizeColumn",
+        "z d": "quickfiles::ToggleDateColumn",
         "t n": "quickfiles::AddTab",
         "t c": "quickfiles::CloseTab",
         "ctrl-w": "quickfiles::CloseTab",
