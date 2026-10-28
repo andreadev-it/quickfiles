@@ -55,13 +55,14 @@ impl RenderOnce for Breadcrumbs {
                     .children(
                         self.crumbs
                             .iter()
-                            .map(|(crumb_path, crumb_label, active)| {
+                            .enumerate()
+                            .map(|(index, (crumb_path, crumb_label, active))| {
                                 let path = crumb_path.clone();
                                 let path_clone = path.clone();
                                 let action = self.on_crumb_clicked.clone();
                                 
                                 div().child(
-                                    crumb("crumb", crumb_label)
+                                    crumb(("crumb", index), crumb_label)
                                         .active(*active)
                                         .on_mouse_down(
                                             MouseButton::Left,
@@ -94,25 +95,13 @@ pub fn breadcrumbs(id: impl Into<ElementId>, path: &Path) -> Breadcrumbs {
 }
 
 fn path_to_crumbs(path: &Path) -> Vec<(PathBuf, SharedString, bool)> {
-    let mut crumbs: Vec<(PathBuf, SharedString, bool)> = vec![];
+    let path = path.to_path_buf();
     
-    let mut path = if !path.is_dir() {
-        let Some(parent) = path.parent() else {
-            return vec![];
-        };
-        
-        parent.to_owned()
-    } else { 
-        path.to_path_buf()
-    };
-    
-    crumbs.push(crumb_data_from_path(&path, true));
-    
-    while let Some(parent) = path.parent() {
-        crumbs.push(crumb_data_from_path(parent, false));
-        path = parent.to_owned();
-    }
-    
+    let mut crumbs: Vec<(PathBuf, SharedString, bool)> = path.ancestors()
+        .enumerate()
+        .map(|(index, ancestor)| crumb_data_from_path(ancestor, index == 0))
+        .collect();
+
     crumbs.reverse();
     
     crumbs
