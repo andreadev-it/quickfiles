@@ -145,7 +145,7 @@ fn default_markers() -> Vec<Marker> {
         return Vec::new();
     };
     [
-        ('h', "folder", Some(dirs.home_dir())),
+        ('h', "house", Some(dirs.home_dir())),
         ('d', "download", dirs.download_dir()),
         ('o', "folder", dirs.document_dir()),
         ('k', "desktop", dirs.desktop_dir()),
