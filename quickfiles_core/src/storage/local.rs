@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use chrono::DateTime;
 use std::fs::{self, DirEntry, File, Metadata};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -63,8 +64,8 @@ fn item_from_entry(entry: DirEntry) -> QuickItem {
         path: entry.path(),
         item_type: if is_dir { ItemType::Directory } else { ItemType::File },
         size: metadata.as_ref().map(|meta| meta.len()).unwrap_or_default(),
-        modified: metadata.as_ref().and_then(|meta| meta.modified().ok()),
-        created: metadata.as_ref().and_then(|meta| meta.created().ok()),
+        modified: metadata.as_ref().and_then(|meta| meta.modified().ok()).map(DateTime::from),
+        created: metadata.as_ref().and_then(|meta| meta.created().ok()).map(DateTime::from),
         hidden: is_hidden(&entry.file_name(), metadata.as_ref()),
     }
 }

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
-use std::time::SystemTime;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -19,9 +19,12 @@ pub struct QuickItem {
     pub item_type: ItemType,
     /// Size in bytes; for folders it is not the size of their content
     pub size: u64,
-    pub modified: Option<SystemTime>,
+    // Microseconds reach any year; some files have dates before 1970, or far ahead
+    #[serde(with = "chrono::serde::ts_microseconds_option")]
+    pub modified: Option<DateTime<Utc>>,
     /// Not every filesystem provides it
-    pub created: Option<SystemTime>,
+    #[serde(with = "chrono::serde::ts_microseconds_option")]
+    pub created: Option<DateTime<Utc>>,
     /// As the system means it: a name starting with a dot on Unix, an attribute on Windows
     pub hidden: bool,
 }
@@ -95,5 +98,24 @@ impl From<io::Error> for FileOpError {
             ErrorKind::AlreadyExists => Self::AlreadyExists,
             _ => Self::Io(e.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_before_1970_survive_the_protocol() {
+        let item = QuickItem {
+            path: PathBuf::from("/old"),
+            item_type: ItemType::Directory,
+            size: 0,
+            modified: DateTime::from_timestamp(-2_785_708_037, 145_224_000),
+            created: DateTime::from_timestamp(5, 6_000),
+            hidden: false,
+        };
+        let bytes = postcard::to_stdvec(&item).unwrap();
+        assert_eq!(postcard::from_bytes::<QuickItem>(&bytes).unwrap(), item);
     }
 }

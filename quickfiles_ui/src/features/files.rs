@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
-use std::time::SystemTime;
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, Utc};
 use quickfiles_core::config::{SortKey, SortOrder};
 use quickfiles_core::files::QuickItem;
 
@@ -54,8 +53,8 @@ pub fn format_size(bytes: u64) -> String {
 }
 
 /// A date and time in the local time zone, sortable as text.
-pub fn format_date(time: SystemTime) -> String {
-    DateTime::<Local>::from(time).format("%Y-%m-%d %H:%M").to_string()
+pub fn format_date(time: DateTime<Utc>) -> String {
+    time.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
 }
 
 #[cfg(test)]

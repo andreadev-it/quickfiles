@@ -4100,6 +4100,7 @@ dependencies = [
 name = "quickfiles_core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "directories",
  "interprocess",
  "postcard",
