@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sysinfo::Disks;
+use sysinfo::{Disk, DiskKind, Disks};
 
 /// A disk the user browses: a drive like `C:\` on Windows, the system disk or
 /// a removable or network one on Linux and macOS.
@@ -15,6 +15,16 @@ pub struct Device {
     pub mount_point: PathBuf,
     pub total: u64,
     pub available: u64,
+    pub kind: DeviceKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeviceKind {
+    Root,
+    HardDrive,
+    Disc,
+    Usb,
+    Unknown,
 }
 
 /// The mounted file systems meant for the user.
@@ -27,14 +37,97 @@ pub fn list_devices() -> Vec<Device> {
         // sysinfo lists every mount, also the ones internal to the system
         .filter(|disk| is_user_mount(disk.mount_point(), disk.file_system(), home.as_deref()))
         // A device mounted more than once, like a bind mount, is shown at its first mount
-        .filter(|disk| seen.insert(disk.name().to_os_string()))
-        .map(|disk| Device {
-            name: disk.name().to_string_lossy().into_owned(),
-            mount_point: disk.mount_point().to_path_buf(),
-            total: disk.total_space(),
-            available: disk.available_space(),
+        .filter(|disk| seen.insert(device_id(disk).to_os_string()))
+        .map(|disk| {
+            let kind = device_kind(disk);
+            Device {
+                name: device_name(disk, &kind),
+                mount_point: disk.mount_point().to_path_buf(),
+                total: disk.total_space(),
+                available: disk.available_space(),
+                kind
+            }
         })
         .collect()
+}
+
+fn device_kind(disk: &Disk) -> DeviceKind {
+    const DISC_FILE_SYSTEMS: [&str; 3] = ["iso9660", "udf", "cdfs"];
+
+    let file_system = disk.file_system().to_string_lossy().to_lowercase();
+    if is_root(disk.mount_point()) {
+        DeviceKind::Root
+    } else if DISC_FILE_SYSTEMS.contains(&file_system.as_str()) {
+        DeviceKind::Disc
+    } else if disk.is_removable() {
+        DeviceKind::Usb
+    } else if matches!(disk.kind(), DiskKind::HDD | DiskKind::SSD) {
+        DeviceKind::HardDrive
+    } else {
+        DeviceKind::Unknown
+    }
+}
+
+/// What tells two mounts of the same device apart from two devices.
+#[cfg(target_os = "linux")]
+fn device_id(disk: &Disk) -> &OsStr {
+    disk.name()
+}
+
+/// The name is the volume label, shared by the volumes without one or with the same one.
+#[cfg(not(target_os = "linux"))]
+fn device_id(disk: &Disk) -> &OsStr {
+    disk.mount_point().as_os_str()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn device_name(disk: &Disk, kind: &DeviceKind) -> String {
+    let name = if disk.name() != "" {
+        disk.name().to_string_lossy().to_string()
+    } else {
+        match kind {
+            DeviceKind::Root => "Computer".to_string(),
+            DeviceKind::Disc => "Disk drive".to_string(),
+            DeviceKind::Usb => "Removable drive".to_string(),
+            DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+            DeviceKind::Unknown => "Unknown drive".to_string(),
+        }
+    };
+    with_drive_letter(name, disk.mount_point())
+}
+
+/// Like Explorer, "KINGSTON (E:)": the labels alone can be missing or repeated.
+#[cfg(windows)]
+fn with_drive_letter(name: String, mount_point: &Path) -> String {
+    format!("{name} ({})", mount_point.to_string_lossy().trim_end_matches('\\'))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn with_drive_letter(name: String, _mount_point: &Path) -> String {
+    name
+}
+
+#[cfg(target_os = "linux")]
+fn device_name(_: &Disk, kind: &DeviceKind) -> String {
+    match kind {
+        DeviceKind::Root => "Computer".to_string(),
+        DeviceKind::Disc => "Disk drive".to_string(),
+        DeviceKind::Usb => "Removable drive".to_string(),
+        DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+        DeviceKind::Unknown => "Unknown drive".to_string(),
+    }
+}
+
+#[cfg(unix)]
+fn is_root(mount_point: &Path) -> bool {
+    mount_point == Path::new("/")
+}
+
+/// The drive Windows is installed on, `C:\` unless changed at install.
+#[cfg(not(unix))]
+fn is_root(mount_point: &Path) -> bool {
+    let system_drive = std::env::var_os("SystemDrive").unwrap_or_else(|| "C:".into());
+    mount_point == Path::new(&system_drive).join("\\")
 }
 
 /// Allows the root, and the mounts in the places where the
