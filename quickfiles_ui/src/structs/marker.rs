@@ -6,7 +6,7 @@ use gpui::Context;
 use quickfiles_core::paths::data_dir;
 
 const MARKERS_FILE: &str = "markers";
-pub const DEFAULT_MARKER_ICON: &str = "bookmark";
+pub const DEFAULT_MARKER_ICON: &str = "folder";
 
 /// A remembered folder, under a letter.
 #[derive(Clone, Debug, PartialEq)]
