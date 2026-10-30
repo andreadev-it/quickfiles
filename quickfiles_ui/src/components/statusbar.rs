@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use gpui::{Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
 use quickfiles_core::files::{ItemDetails, QuickItem};
 use crate::colors;
@@ -8,8 +7,8 @@ use crate::features::files::{format_date, format_mode, format_size};
 
 pub struct StatusBar {
     cur_folder: Entity<CurrentFolder>,
-    /// The last details received, shown only while their item is the current one
-    details: Option<(PathBuf, ItemDetails)>,
+    /// The last details received: until the next answer they may be the previous item's
+    details: Option<ItemDetails>,
 }
 
 impl StatusBar {
@@ -31,11 +30,10 @@ impl StatusBar {
             cx.notify();
             return;
         };
-        let path = item.path.clone();
         let view = cx.entity().downgrade();
-        daemon::inspect_item(path.clone(), move |result, cx| {
+        daemon::inspect_item(item.path.clone(), move |result, cx| {
             let _ = view.update(cx, |this, cx| {
-                this.details = result.ok().map(|details| (path, details));
+                this.details = result.ok();
                 cx.notify();
             });
         }, cx);
@@ -53,9 +51,7 @@ impl Render for StatusBar {
             .filter(|count| *count > 0)
             .map(|count| format!("{count} selected"));
         let selected_item = cur_folder.selected_item(cx);
-        let details = self.details.as_ref()
-            // .filter(|(path, _)| selected_item.as_ref().is_some_and(|item| item.path == *path))
-            .map(|(_, details)| details);
+        let details = self.details.as_ref();
         let mode = details.and_then(|details| details.mode).map(format_mode);
         let owner = details
             .map(|details| [details.owner.as_deref(), details.group.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" "))
