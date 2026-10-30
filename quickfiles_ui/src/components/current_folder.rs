@@ -1,7 +1,5 @@
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use gpui::{Action, App, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, AsyncApp, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::SortKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -9,7 +7,7 @@ use crate::colors;
 use crate::daemon;
 use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
+use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
@@ -398,25 +396,18 @@ impl CurrentFolder {
         // TODO: ask for confirmation when the mode is Permanent, once dialogs exist
         let mode = cx.state().config.read(cx).delete_mode;
         let folder = self.folder.folder().map(|folder| folder.downgrade());
-        // The folder is read again once, after the last answer
-        let remaining = Rc::new(Cell::new(paths.len()));
-        for path in paths {
-            let tab = self.tab.downgrade();
-            let folder = folder.clone();
-            let remaining = remaining.clone();
-            daemon::delete(path.clone(), mode, move |result, cx| {
-                match result {
+        let tab = self.tab.downgrade();
+        cx.spawn(async move |_, cx| {
+            for path in paths {
+                match daemon::delete(path.clone(), mode, cx).await {
                     Ok(()) => {
                         let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
                     }
                     Err(e) => eprintln!("Could not delete {}: {e}", path.display()),
                 }
-                remaining.set(remaining.get() - 1);
-                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
-                    reload_folder(&folder, cx);
-                }
-            }, cx);
-        }
+            }
+            reload(folder, cx);
+        }).detach();
     }
 
     fn cut_items(&mut self, _: &CutItems, _: &mut Window, cx: &mut Context<Self>) {
@@ -459,30 +450,22 @@ impl CurrentFolder {
             .filter_map(|from| Some((destination.join(from.file_name()?), from)))
             .collect();
         let folder = self.folder.folder().map(|folder| folder.downgrade());
-        // The folder is read again once, after the last answer
-        let remaining = Rc::new(Cell::new(moves.len()));
-        for (to, from) in moves {
-            let request_from = from.clone();
-            let folder = folder.clone();
-            let remaining = remaining.clone();
-            let on_result = move |result, cx: &mut App| {
+        cx.spawn(async move |_, cx| {
+            for (to, from) in moves {
+                let result = match operation {
+                    ClipboardOperation::Cut => daemon::move_item(from.clone(), to, false, cx).await,
+                    ClipboardOperation::Copy => daemon::copy(from.clone(), to, false, cx).await,
+                };
                 match result {
                     Ok(()) if operation == ClipboardOperation::Cut => {
-                        cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx));
+                        cx.update(|cx| cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx)));
                     }
                     Ok(()) => {}
                     Err(e) => eprintln!("Could not paste {}: {e}", from.display()),
                 }
-                remaining.set(remaining.get() - 1);
-                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
-                    reload_folder(&folder, cx);
-                }
-            };
-            match operation {
-                ClipboardOperation::Cut => daemon::move_item(request_from, to, false, on_result, cx),
-                ClipboardOperation::Copy => daemon::copy(request_from, to, false, on_result, cx),
             }
-        }
+            reload(folder, cx);
+        }).detach();
     }
 
     /// The selected items or, when none is selected, the current one.
@@ -686,17 +669,12 @@ impl CurrentFolder {
             .filter(|(to, from, _)| to != from)
             .collect();
         let folder = self.folder.folder().map(|folder| folder.downgrade());
-        let view = cx.entity().downgrade();
-        let remaining = Rc::new(Cell::new(renames.len()));
-        for (to, from, new_name) in renames {
-            let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
-            let tab = self.tab.downgrade();
-            let view = view.clone();
-            let folder = folder.clone();
-            let remaining = remaining.clone();
-            daemon::move_item(from.clone(), to.clone(), false, move |result, cx| {
-                match result {
+        let tab = self.tab.downgrade();
+        cx.spawn(async move |view, cx| {
+            for (to, from, new_name) in renames {
+                match daemon::move_item(from.clone(), to.clone(), false, cx).await {
                     Ok(()) if select_renamed => {
+                        let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
                         // Selecting a name the list doesn't have yet would fall back to the first item
                         let _ = view.update(cx, |this, cx| this.items.update(cx, |items, _| {
                             if let Some(item) = items.iter_mut().find(|item| item.path == from) {
@@ -712,12 +690,9 @@ impl CurrentFolder {
                     Ok(()) => {}
                     Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
                 }
-                remaining.set(remaining.get() - 1);
-                if remaining.get() == 0 && let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
-                    reload_folder(&folder, cx);
-                }
-            }, cx);
-        }
+            }
+            reload(folder, cx);
+        }).detach();
     }
 
     fn close_search(&mut self, cx: &mut Context<Self>) {
@@ -816,6 +791,13 @@ impl Render for CurrentFolder {
                             }
                         })
             )
+    }
+}
+
+/// Reads the folder again once its operations are done, if a panel still shows it.
+fn reload(folder: Option<WeakEntity<Folder>>, cx: &mut AsyncApp) {
+    if let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
+        cx.update(|cx| reload_folder(&folder, cx));
     }
 }
 

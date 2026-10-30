@@ -1,4 +1,5 @@
-use gpui::{Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
+use std::path::PathBuf;
+use gpui::{AsyncApp, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, WeakEntity, Window, div};
 use quickfiles_core::files::{ItemDetails, QuickItem};
 use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
@@ -9,6 +10,8 @@ pub struct StatusBar {
     cur_folder: Entity<CurrentFolder>,
     /// The last details received: until the next answer they may be the previous item's
     details: Option<ItemDetails>,
+    /// Replacing it drops the request for the previous item
+    inspect_task: Task<()>,
 }
 
 impl StatusBar {
@@ -18,7 +21,7 @@ impl StatusBar {
             this.inspect(item.as_ref(), cx);
         }).detach();
         let selected = cur_folder.read(cx).selected_item(cx);
-        let mut view = Self { cur_folder, details: None };
+        let mut view = Self { cur_folder, details: None, inspect_task: Task::ready(()) };
         view.inspect(selected.as_ref(), cx);
         view
     }
@@ -27,16 +30,20 @@ impl StatusBar {
     fn inspect(&mut self, item: Option<&QuickItem>, cx: &mut Context<Self>) {
         let Some(item) = item else {
             self.details = None;
+            self.inspect_task = Task::ready(());
             cx.notify();
             return;
         };
-        let view = cx.entity().downgrade();
-        daemon::inspect_item(item.path.clone(), move |result, cx| {
-            let _ = view.update(cx, |this, cx| {
-                this.details = result.ok();
-                cx.notify();
-            });
-        }, cx);
+        let path = item.path.clone();
+        self.inspect_task = cx.spawn(async move |this, cx| Self::load_details(this, path, cx).await);
+    }
+
+    async fn load_details(this: WeakEntity<Self>, path: PathBuf, cx: &mut AsyncApp) {
+        let result = daemon::inspect_item(path, cx).await;
+        let _ = this.update(cx, |this, cx| {
+            this.details = result.ok();
+            cx.notify();
+        });
     }
 }
 

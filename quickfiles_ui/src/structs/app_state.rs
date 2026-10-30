@@ -190,10 +190,11 @@ impl StateExtension for App {
 
 fn refresh_devices(devices: &Entity<Vec<Device>>, cx: &mut App) {
     let devices = devices.downgrade();
-    daemon::list_devices(move |list, cx| {
+    cx.spawn(async move |cx| {
+        let list = daemon::list_devices(cx).await;
         let _ = devices.update(cx, |devices, cx| {
             *devices = list;
             cx.notify();
         });
-    }, cx);
+    }).detach();
 }

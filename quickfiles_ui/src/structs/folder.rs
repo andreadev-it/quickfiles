@@ -84,10 +84,11 @@ pub fn reload_folder(folder: &Entity<Folder>, cx: &mut App) {
 fn request_content(folder: &Entity<Folder>, cx: &mut App) {
     let path = folder.read(cx).path.clone();
     let folder = folder.downgrade();
-    daemon::list_dir(path, move |result, cx| {
+    cx.spawn(async move |cx| {
+        let result = daemon::list_dir(path, cx).await;
         // The folder is gone if no panel shows it anymore
         let _ = folder.update(cx, |folder, cx| folder.set_content(result, cx));
-    }, cx);
+    }).detach();
 }
 
 

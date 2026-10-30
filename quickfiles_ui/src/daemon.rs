@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
-use gpui::{App, Global};
+use async_channel::{Receiver, Sender};
+use gpui::{App, AsyncApp, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::config::DeleteMode;
 use quickfiles_core::devices::Device;
@@ -16,15 +17,12 @@ use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
-type ListDirCallback = Box<dyn FnOnce(ListDirResult, &mut App)>;
-type ListDevicesCallback = Box<dyn FnOnce(Vec<Device>, &mut App)>;
 pub type FileOpResult = Result<(), FileOpError>;
-type FileOpCallback = Box<dyn FnOnce(FileOpResult, &mut App)>;
 pub type InspectItemResult = Result<ItemDetails, FileOpError>;
-type InspectItemCallback = Box<dyn FnOnce(InspectItemResult, &mut App)>;
 
 const NOT_AVAILABLE: &str = "The daemon is not available";
 const DISCONNECTED: &str = "The daemon disconnected";
+const WRONG_RESPONSE: &str = "The daemon answered with a response of another kind";
 const START_TIMEOUT: Duration = Duration::from_secs(1);
 
 enum Connection {
@@ -37,15 +35,8 @@ enum Connection {
 struct Daemon {
     connection: Connection,
     next_id: RequestId,
-    pending: HashMap<RequestId, Pending>,
-}
-
-/// A request waiting for its answer.
-enum Pending {
-    ListDir(ListDirCallback),
-    ListDevices(ListDevicesCallback),
-    FileOp(FileOpCallback),
-    InspectItem(InspectItemCallback),
+    /// Where to send the answer of each request still waiting for it
+    pending: HashMap<RequestId, Sender<Response>>,
 }
 
 impl Global for Daemon {}
@@ -58,71 +49,68 @@ pub fn init(cx: &mut App) {
     });
 }
 
-/// Asks the daemon for the items of `path`. `on_result` receives them later,
-/// never during this call; without the daemon it receives an error.
-pub fn list_dir(path: PathBuf, on_result: impl FnOnce(ListDirResult, &mut App) + 'static, cx: &mut App) {
-    let request = |id| Request::ListDir { id, path: path.clone() };
-    if let Some(id) = send_request(request, cx) {
-        cx.global_mut::<Daemon>().pending.insert(id, Pending::ListDir(Box::new(on_result)));
-        return;
+/// The items of `path`; without the daemon, an error.
+pub async fn list_dir(path: PathBuf, cx: &AsyncApp) -> ListDirResult {
+    match request(|id| Request::ListDir { id, path }, cx).await {
+        Ok(Response::ListDir { result, .. }) => result,
+        Ok(_) => Err(LoadDirError::Io(WRONG_RESPONSE.to_string())),
+        Err(e) => Err(LoadDirError::Io(e.to_string())),
     }
-    cx.defer(move |cx| on_result(Err(LoadDirError::Io(NOT_AVAILABLE.to_string())), cx));
 }
 
-/// Asks the daemon for the mounted disks. `on_result` receives them later,
-/// never during this call; without the daemon it receives none.
-pub fn list_devices(on_result: impl FnOnce(Vec<Device>, &mut App) + 'static, cx: &mut App) {
-    if let Some(id) = send_request(|id| Request::ListDevices { id }, cx) {
-        cx.global_mut::<Daemon>().pending.insert(id, Pending::ListDevices(Box::new(on_result)));
-        return;
+/// The mounted disks; without the daemon, none.
+pub async fn list_devices(cx: &AsyncApp) -> Vec<Device> {
+    match request(|id| Request::ListDevices { id }, cx).await {
+        Ok(Response::ListDevices { devices, .. }) => devices,
+        _ => Vec::new(),
     }
-    cx.defer(move |cx| on_result(Vec::new(), cx));
 }
 
-/// Asks the daemon to delete the item at `path`, moving it to the trash or for
-/// good as `mode` says. `on_result` is called later, never during this call;
-/// without the daemon it receives an error.
-pub fn delete(path: PathBuf, mode: DeleteMode, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
-    let request = |id| match mode {
+/// Deletes the item at `path`, moving it to the trash or for good as `mode` says.
+pub async fn delete(path: PathBuf, mode: DeleteMode, cx: &AsyncApp) -> FileOpResult {
+    file_op(|id| match mode {
         DeleteMode::Trash => Request::Trash { id, path },
         DeleteMode::Permanent => Request::Delete { id, path },
-    };
-    send_file_op(request, on_result, cx);
+    }, cx).await
 }
 
-/// Asks the daemon to move `from` to `to`; an existing `to` is an error unless
-/// `overwrite`. `on_result` is called later, never during this call.
-pub fn move_item(from: PathBuf, to: PathBuf, overwrite: bool, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
-    send_file_op(|id| Request::Move { id, from, to, overwrite }, on_result, cx);
+/// Moves `from` to `to`; an existing `to` is an error unless `overwrite`.
+pub async fn move_item(from: PathBuf, to: PathBuf, overwrite: bool, cx: &AsyncApp) -> FileOpResult {
+    file_op(|id| Request::Move { id, from, to, overwrite }, cx).await
 }
 
-/// Asks the daemon to copy `from` to `to`; an existing `to` is an error unless
-/// `overwrite`. `on_result` is called later, never during this call.
-pub fn copy(from: PathBuf, to: PathBuf, overwrite: bool, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
-    send_file_op(|id| Request::Copy { id, from, to, overwrite }, on_result, cx);
+/// Copies `from` to `to`; an existing `to` is an error unless `overwrite`.
+pub async fn copy(from: PathBuf, to: PathBuf, overwrite: bool, cx: &AsyncApp) -> FileOpResult {
+    file_op(|id| Request::Copy { id, from, to, overwrite }, cx).await
 }
 
-/// Asks the daemon for the owner and permissions of `path`. `on_result`
-/// receives them later, never during this call.
-pub fn inspect_item(path: PathBuf, on_result: impl FnOnce(InspectItemResult, &mut App) + 'static, cx: &mut App) {
-    if let Some(id) = send_request(|id| Request::InspectItem { id, path }, cx) {
-        cx.global_mut::<Daemon>().pending.insert(id, Pending::InspectItem(Box::new(on_result)));
-        return;
+/// The owner and permissions of `path`.
+pub async fn inspect_item(path: PathBuf, cx: &AsyncApp) -> InspectItemResult {
+    match request(|id| Request::InspectItem { id, path }, cx).await {
+        Ok(Response::InspectItem { result, .. }) => result,
+        Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string())),
+        Err(e) => Err(FileOpError::Io(e.to_string())),
     }
-    cx.defer(move |cx| on_result(Err(FileOpError::Io(NOT_AVAILABLE.to_string())), cx));
 }
 
-fn send_file_op(request: impl FnOnce(RequestId) -> Request, on_result: impl FnOnce(FileOpResult, &mut App) + 'static, cx: &mut App) {
-    if let Some(id) = send_request(request, cx) {
-        cx.global_mut::<Daemon>().pending.insert(id, Pending::FileOp(Box::new(on_result)));
-        return;
+async fn file_op(request_for: impl FnOnce(RequestId) -> Request, cx: &AsyncApp) -> FileOpResult {
+    match request(request_for, cx).await {
+        Ok(Response::FileOp { result, .. }) => result,
+        Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string())),
+        Err(e) => Err(FileOpError::Io(e.to_string())),
     }
-    cx.defer(move |cx| on_result(Err(FileOpError::Io(NOT_AVAILABLE.to_string())), cx));
 }
 
-/// Sends the request built with a new id, and returns that id; `None` when the
-/// daemon can't be reached.
-fn send_request(request: impl FnOnce(RequestId) -> Request, cx: &mut App) -> Option<RequestId> {
+/// Sends the request and waits for its answer; the error says why none came.
+async fn request(request_for: impl FnOnce(RequestId) -> Request, cx: &AsyncApp) -> Result<Response, &'static str> {
+    let receiver = cx.update(|cx| send_request(request_for, cx)).ok_or(NOT_AVAILABLE)?;
+    // The sender is dropped without an answer when the daemon disconnects
+    receiver.recv().await.map_err(|_| DISCONNECTED)
+}
+
+/// Sends the request built with a new id, and returns where its answer will
+/// arrive; `None` when the daemon can't be reached.
+fn send_request(request_for: impl FnOnce(RequestId) -> Request, cx: &mut App) -> Option<Receiver<Response>> {
     connect_if_needed(cx);
     let daemon = cx.global_mut::<Daemon>();
     let Connection::Connected(sender) = &mut daemon.connection else {
@@ -130,14 +118,14 @@ fn send_request(request: impl FnOnce(RequestId) -> Request, cx: &mut App) -> Opt
     };
     let id = daemon.next_id;
     daemon.next_id += 1;
-    match send(sender, &request(id)) {
-        Ok(()) => Some(id),
-        Err(e) => {
-            eprintln!("Could not reach the daemon: {e}");
-            daemon.connection = Connection::NotConnected;
-            None
-        }
+    if let Err(e) = send(sender, &request_for(id)) {
+        eprintln!("Could not reach the daemon: {e}");
+        daemon.connection = Connection::NotConnected;
+        return None;
     }
+    let (answer_sender, answer_receiver) = async_channel::bounded(1);
+    daemon.pending.insert(id, answer_sender);
+    Some(answer_receiver)
 }
 
 fn connect_if_needed(cx: &mut App) {
@@ -231,15 +219,9 @@ fn answer(response: Response, cx: &mut App) {
     let id = match &response {
         Response::ListDir { id, .. } | Response::ListDevices { id, .. } | Response::FileOp { id, .. } | Response::InspectItem { id, .. } => *id,
     };
-    let Some(pending) = cx.global_mut::<Daemon>().pending.remove(&id) else {
-        return;
-    };
-    match (pending, response) {
-        (Pending::ListDir(on_result), Response::ListDir { result, .. }) => on_result(result, cx),
-        (Pending::ListDevices(on_result), Response::ListDevices { devices, .. }) => on_result(devices, cx),
-        (Pending::FileOp(on_result), Response::FileOp { result, .. }) => on_result(result, cx),
-        (Pending::InspectItem(on_result), Response::InspectItem { result, .. }) => on_result(result, cx),
-        _ => eprintln!("The daemon answered request {id} with a response of another kind"),
+    // Nobody waits anymore when the task that asked was dropped
+    if let Some(sender) = cx.global_mut::<Daemon>().pending.remove(&id) {
+        let _ = sender.try_send(response);
     }
 }
 
@@ -248,13 +230,6 @@ fn answer(response: Response, cx: &mut App) {
 fn disconnected(cx: &mut App) {
     let daemon = cx.global_mut::<Daemon>();
     daemon.connection = Connection::NotConnected;
-    let pending = std::mem::take(&mut daemon.pending);
-    for pending in pending.into_values() {
-        match pending {
-            Pending::ListDir(on_result) => on_result(Err(LoadDirError::Io(DISCONNECTED.to_string())), cx),
-            Pending::ListDevices(on_result) => on_result(Vec::new(), cx),
-            Pending::FileOp(on_result) => on_result(Err(FileOpError::Io(DISCONNECTED.to_string())), cx),
-            Pending::InspectItem(on_result) => on_result(Err(FileOpError::Io(DISCONNECTED.to_string())), cx),
-        }
-    }
+    // Dropping the senders ends every wait with an error
+    daemon.pending.clear();
 }
