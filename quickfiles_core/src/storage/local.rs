@@ -3,7 +3,7 @@ use chrono::DateTime;
 use std::fs::{self, DirEntry, File, Metadata};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use crate::files::{FileOpError, ItemType, LoadDirError, QuickItem};
+use crate::files::{FileOpError, ItemDetails, ItemType, LoadDirError, QuickItem};
 use super::Storage;
 
 /// The file systems mounted on the user's computer.
@@ -54,6 +54,34 @@ impl Storage for LocalFs {
     fn delete(&self, path: &Path) -> Result<(), FileOpError> {
         remove_item(path)
     }
+
+    fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError> {
+        item_details(path)
+    }
+}
+
+#[cfg(unix)]
+fn item_details(path: &Path) -> Result<ItemDetails, FileOpError> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::symlink_metadata(path)?;
+    let uid = metadata.uid();
+    let gid = metadata.gid();
+    Ok(ItemDetails {
+        owner: Some(uzers::get_user_by_uid(uid)
+            .map(|user| user.name().to_string_lossy().into_owned())
+            .unwrap_or_else(|| uid.to_string())),
+        group: Some(uzers::get_group_by_gid(gid)
+            .map(|group| group.name().to_string_lossy().into_owned())
+            .unwrap_or_else(|| gid.to_string())),
+        mode: Some(metadata.mode()),
+    })
+}
+
+#[cfg(windows)]
+fn item_details(path: &Path) -> Result<ItemDetails, FileOpError> {
+    // Also tells a missing item apart, which the security calls don't
+    fs::symlink_metadata(path)?;
+    Ok(ItemDetails { owner: None, group: None, mode: None })
 }
 
 /// Unreadable metadata leave the item as an empty file without dates.

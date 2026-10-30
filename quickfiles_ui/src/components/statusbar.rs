@@ -1,19 +1,44 @@
+use std::path::PathBuf;
 use gpui::{Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
+use quickfiles_core::files::{ItemDetails, QuickItem};
 use crate::colors;
-use crate::components::current_folder::CurrentFolder;
-use crate::input::{self, InputState};
+use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
+use crate::daemon;
+use crate::features::files::{format_date, format_mode, format_size};
 
 pub struct StatusBar {
-    input_state: Entity<InputState>,
     cur_folder: Entity<CurrentFolder>,
+    /// The last details received, shown only while their item is the current one
+    details: Option<(PathBuf, ItemDetails)>,
 }
 
 impl StatusBar {
     pub fn new(cur_folder: Entity<CurrentFolder>, cx: &mut Context<Self>) -> Self {
-        let input_state = input::input_state(cx);
-        cx.observe(&input_state, |_, _, cx| cx.notify()).detach();
         cx.observe(&cur_folder, |_, _, cx| cx.notify()).detach();
-        Self { input_state, cur_folder }
+        cx.subscribe(&cur_folder, |this, _, SelectedItemChanged(item), cx| {
+            this.inspect(item.as_ref(), cx);
+        }).detach();
+        let selected = cur_folder.read(cx).selected_item(cx);
+        let mut view = Self { cur_folder, details: None };
+        view.inspect(selected.as_ref(), cx);
+        view
+    }
+
+    // Asked again on every change, so that permissions changed outside the app show up
+    fn inspect(&mut self, item: Option<&QuickItem>, cx: &mut Context<Self>) {
+        let Some(item) = item else {
+            self.details = None;
+            cx.notify();
+            return;
+        };
+        let path = item.path.clone();
+        let view = cx.entity().downgrade();
+        daemon::inspect_item(path.clone(), move |result, cx| {
+            let _ = view.update(cx, |this, cx| {
+                this.details = result.ok().map(|details| (path, details));
+                cx.notify();
+            });
+        }, cx);
     }
 }
 
@@ -27,6 +52,18 @@ impl Render for StatusBar {
         let selection_count = Some(cur_folder.selection_count(cx))
             .filter(|count| *count > 0)
             .map(|count| format!("{count} selected"));
+        let selected_item = cur_folder.selected_item(cx);
+        let details = self.details.as_ref()
+            // .filter(|(path, _)| selected_item.as_ref().is_some_and(|item| item.path == *path))
+            .map(|(_, details)| details);
+        let mode = details.and_then(|details| details.mode).map(format_mode);
+        let owner = details
+            .map(|details| [details.owner.as_deref(), details.group.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" "))
+            .filter(|owner| !owner.is_empty());
+        let size = selected_item.as_ref()
+            .filter(|item| !item.is_dir())
+            .map(|item| format_size(item.size));
+        let modified = selected_item.and_then(|item| item.modified).map(format_date);
 
         div()
             .w_full()
@@ -36,7 +73,16 @@ impl Render for StatusBar {
             .border_t_1()
             .border_color(colors::BORDER_COLOR)
             .px_1()
-            .child(format!("Keys: {}", self.input_state.read(cx).text()))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_3()
+                    .children(size)
+                    .children(modified)
+                    .children(mode)
+                    .children(owner)
+            )
             .child(
                 div()
                     .flex()

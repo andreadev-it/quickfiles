@@ -5,7 +5,7 @@
 mod local;
 
 use std::path::Path;
-use crate::files::{FileOpError, LoadDirError, QuickItem};
+use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
 
 pub use local::LocalFs;
 
@@ -27,4 +27,7 @@ pub trait Storage {
 
     /// Deletes a file, or a folder with all its content, for good.
     fn delete(&self, path: &Path) -> Result<(), FileOpError>;
+
+    /// Owner and permissions of the item at `path`; a link is inspected, not its target.
+    fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError>;
 }

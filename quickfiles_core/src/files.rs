@@ -49,6 +49,17 @@ impl QuickItem {
     }
 }
 
+/// Who owns an item and who may use it, read only when asked for one item.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemDetails {
+    /// The user's name, or their id when the system has no name for it
+    pub owner: Option<String>,
+    /// Only on Unix: on Windows a file's group means nothing to its users
+    pub group: Option<String>,
+    /// Unix mode with the type bits, as `st_mode`; Windows has ACLs instead
+    pub mode: Option<u32>,
+}
+
 #[derive(Debug, Error, Serialize, Deserialize)]
 pub enum LoadDirError {
     #[error("Permission denied")]

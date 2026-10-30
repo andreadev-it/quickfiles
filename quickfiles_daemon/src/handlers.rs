@@ -3,6 +3,7 @@
 mod copy;
 mod create_file;
 mod delete;
+mod inspect_item;
 mod list_devices;
 mod list_dir;
 mod move_item;
@@ -20,5 +21,6 @@ pub fn handle(request: Request, storage: &impl Storage) -> Response {
         Request::CreateFile { id, path } => create_file::create_file(id, &path, storage),
         Request::Trash { id, path } => trash::trash(id, &path, storage),
         Request::Delete { id, path } => delete::delete(id, &path, storage),
+        Request::InspectItem { id, path } => inspect_item::inspect_item(id, &path, storage),
     }
 }
