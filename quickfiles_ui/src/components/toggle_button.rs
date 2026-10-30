@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use gpui::{App, rems, ElementId, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*};
 use crate::colors;
-use crate::components::{EventHandler, Icon};
+use crate::components::{EventHandler, icon};
 
 /// A small button with an icon, faded while it is off.
 #[derive(IntoElement)]
@@ -39,6 +39,6 @@ impl RenderOnce for ToggleButton {
                     handler((), window, cx);
                 }
             })
-            .child(Icon::new(self.icon, colors::TEXT).size(rems(0.7)))
+            .child(icon(self.icon).size(rems(0.7)))
     }
 }

@@ -1,6 +1,7 @@
 use gpui::{Entity, FontWeight, Render, Subscription, UniformListScrollHandle, Window, div, prelude::*, px};
 use crate::colors;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
+use crate::components::spinner;
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
 use crate::features::files::sort_items;
@@ -103,12 +104,14 @@ impl Render for Preview {
                             .child(error.to_string())
                     );
                 }
-                // While loading the folder is not empty yet
-                let is_empty = matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty());
+                let is_loading = matches!(folder.content(), FolderContent::Loading);
+                // Hidden items leave a loaded folder empty too
+                let is_empty = matches!(folder.content(), FolderContent::Loaded(_)) && self.items.read(cx).is_empty();
                 let selection = self.tab.read(cx).selection().clone();
 
-                panel.when(is_empty, |el| el.child(
-                    div().font_weight(FontWeight::BOLD).child("This folder is empty")
+                panel.when(is_loading, |el| el.child(spinner("preview_loading")))
+                .when(is_empty, |el| el.child(
+                    div().font_weight(FontWeight::BOLD).child("Empty")
                 ))
                 .child(
                     item_list("preview_files", self.items.clone())

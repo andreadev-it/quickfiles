@@ -13,7 +13,7 @@ use crate::structs::{ClipboardOperation, FolderContent, FolderEvent, FolderPanel
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
-use crate::components::{ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
+use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
 actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch]);
 
@@ -741,8 +741,10 @@ impl Render for CurrentFolder {
         let selection = self.tab.read(cx).selection().clone();
         let tab = self.tab.clone();
         let folder = self.folder.folder().map(|folder| folder.read(cx));
-        // While loading the folder is neither empty nor failed
-        let is_empty = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loaded(items) if items.is_empty()));
+        let is_loading = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loading));
+        // Hidden items and the search's filter leave a loaded folder empty too
+        let is_empty = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loaded(_)))
+            && self.items.read(cx).is_empty();
         let error = folder.and_then(|folder| folder.error()).map(|e| e.to_string());
         let highlight = self.search.as_ref()
             .filter(|search| search.read(cx).is_replacing())
@@ -781,10 +783,11 @@ impl Render for CurrentFolder {
             .flex_grow(2.0)
             .flex_basis(px(0.0))
             .children(self.search.clone())
+            .when(is_loading, |el| el.child(spinner("cur_folder_loading")))
             .when(
                 is_empty,
                 |el| el.child(
-                    div().font_weight(FontWeight::BOLD).child("This folder is empty")
+                    div().font_weight(FontWeight::BOLD).child("Empty")
                 )
             )
             .when_some(error, |el, err| {

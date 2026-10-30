@@ -3,7 +3,7 @@ use gpui::{Context, Entity, InteractiveElement, IntoElement, MouseButton, Parent
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::{Device, DeviceKind};
 use crate::colors;
-use crate::components::{Icon, KeyHint, ProgressBar, SidebarSection};
+use crate::components::{KeyHint, ProgressBar, SidebarSection, icon};
 use crate::features::devices::{device_key, navigate_to_device};
 use crate::input::{self, InputState, Operator};
 use crate::structs::StateExtension;
@@ -51,7 +51,7 @@ impl Render for DevicesPanel {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(Icon::new(device_icon(device.kind).to_string(), colors::TEXT))
+                        .child(icon(device_icon(device.kind).to_string()))
                         .child(
                             div()
                                 .flex_grow_1()

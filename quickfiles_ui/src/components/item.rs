@@ -2,7 +2,7 @@ use std::ops::Range;
 use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Rems, SharedString, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::colors;
-use crate::components::{Icon, TextInput};
+use crate::components::{TextInput, icon};
 
 #[derive(IntoElement)]
 pub struct Item {
@@ -90,7 +90,7 @@ impl RenderOnce for Item {
             .map(|d| {
                 let is_dir = self.entry.is_dir();
                 let color = if is_dir { colors::TEXT_COLOR_DIR } else { colors::TEXT };
-                d.child(Icon::new(if is_dir { "folder" } else { "file" }, color))
+                d.child(icon(if is_dir { "folder" } else { "file" }).color(color))
             })
             // Long names are cut, so the row stays one line and the columns stay visible
             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().map(|d| match self.name_input {
