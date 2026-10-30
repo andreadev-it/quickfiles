@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::*};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::*};
 use crate::features::filter::SearchQuery;
 use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, ToggleButton};
 
@@ -15,12 +15,16 @@ pub struct ReplaceRequested {
 /// The search stays applied, but leaves the focus.
 pub struct SearchConfirmed;
 
+/// Shared by all the searches, so the next one starts in the same mode
+#[derive(Default, Clone, Copy)]
+struct RegexEnabled(bool);
+
+impl Global for RegexEnabled {}
+
 pub struct Search {
     input: Entity<TextInput>,
     /// Shown below the search, for the text replacing what it finds
     replace_input: Option<Entity<TextInput>>,
-    ignore_case: bool,
-    regex: bool,
 }
 
 impl EventEmitter<SearchChanged> for Search {}
@@ -37,14 +41,13 @@ impl Search {
             SpecialKey::Escape => cx.emit(SearchDismissed),
             SpecialKey::Tab | SpecialKey::ShiftTab => this.focus_replace(window, cx),
         }).detach();
-        Self { input, replace_input: None, ignore_case: true, regex: false }
+        Self { input, replace_input: None }
     }
 
     // The text input leaves alone the keys with ctrl, so they reach here
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.unparse().as_str() {
-            "ctrl-i" => self.ignore_case = !self.ignore_case,
-            "ctrl-r" => self.regex = !self.regex,
+            "ctrl-r" => Self::toggle_regex(cx),
             "ctrl-h" => {
                 self.toggle_replace(window, cx);
                 cx.stop_propagation();
@@ -86,11 +89,14 @@ impl Search {
         }
     }
 
+    fn toggle_regex(cx: &mut App) {
+        cx.update_default_global(|RegexEnabled(regex), _| *regex = !*regex);
+    }
+
     fn emit_changed(&self, cx: &mut Context<Self>) {
         let query = SearchQuery {
             text: self.input.read(cx).text().to_string(),
-            ignore_case: self.ignore_case,
-            regex: self.regex,
+            regex: cx.default_global::<RegexEnabled>().0,
         };
         cx.emit(SearchChanged(query));
         cx.notify();
@@ -112,15 +118,8 @@ impl Render for Search {
             .items_center()
             .gap_1()
             .child(div().flex_1().child(self.input.clone()))
-            .child(ToggleButton::new("ignore_case", "i", self.ignore_case).on_click({
-                let view = view.clone();
-                move |_, _, cx| view.update(cx, |this, cx| {
-                    this.ignore_case = !this.ignore_case;
-                    this.emit_changed(cx);
-                })
-            }))
-            .child(ToggleButton::new("regex", "r", self.regex).on_click(move |_, _, cx| view.update(cx, |this, cx| {
-                this.regex = !this.regex;
+            .child(ToggleButton::new("regex", "regex", cx.default_global::<RegexEnabled>().0).on_click(move |_, _, cx| view.update(cx, |this, cx| {
+                Self::toggle_regex(cx);
                 this.emit_changed(cx);
             })));
 

@@ -1,20 +1,20 @@
 use std::sync::Arc;
-use gpui::{App, ElementId, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*};
+use gpui::{App, rems, ElementId, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*};
 use crate::colors;
-use crate::components::EventHandler;
+use crate::components::{EventHandler, Icon};
 
-/// A small button with a label, faded while it is off.
+/// A small button with an icon, faded while it is off.
 #[derive(IntoElement)]
 pub struct ToggleButton {
     id: ElementId,
-    label: SharedString,
+    icon: SharedString,
     active: bool,
     on_click: Option<EventHandler<()>>,
 }
 
 impl ToggleButton {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool) -> Self {
-        Self { id: id.into(), label: label.into(), active, on_click: None }
+    pub fn new(id: impl Into<ElementId>, icon: impl Into<SharedString>, active: bool) -> Self {
+        Self { id: id.into(), icon: icon.into(), active, on_click: None }
     }
 
     pub fn on_click(mut self, handler: impl Fn((), &mut Window, &mut App) + 'static) -> Self {
@@ -28,7 +28,9 @@ impl RenderOnce for ToggleButton {
         let on_click = self.on_click;
         div()
             .id(self.id)
-            .px_1()
+            .flex()
+            .items_center()
+            .p_1()
             .rounded_sm()
             .opacity(if self.active { 1.0 } else { 0.4 })
             .hover(|el| el.bg(colors::BACKGROUND_ACTIVE))
@@ -37,6 +39,6 @@ impl RenderOnce for ToggleButton {
                     handler((), window, cx);
                 }
             })
-            .child(self.label)
+            .child(Icon::new(self.icon, colors::TEXT).size(rems(0.7)))
     }
 }
