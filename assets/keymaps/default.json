@@ -59,6 +59,7 @@
         "c": "current_folder::ClearClipboard",
         "f2": "current_folder::Rename",
         "s": ["current_folder::Rename", { "clear_name": true }],
+        "a": "current_folder::Create",
         "ctrl-r": "current_folder::RefreshFolder",
         "f5": "current_folder::RefreshFolder"
     }

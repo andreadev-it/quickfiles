@@ -71,24 +71,24 @@ impl Folder {
 /// when the content arrives from the daemon.
 pub fn load_folder(path: PathBuf, cx: &mut App) -> Entity<Folder> {
     let folder = cx.new(|_| Folder { path, content: FolderContent::Loading });
-    request_content(&folder, cx);
+    request_content(&folder, cx).detach();
     folder
 }
 
 /// Reads the folder again, keeping the current content until the new one
-/// arrives; then it emits `Changed`.
-pub fn reload_folder(folder: &Entity<Folder>, cx: &mut App) {
-    request_content(folder, cx);
+/// arrives; then it emits `Changed` and the task ends.
+pub fn reload_folder(folder: &Entity<Folder>, cx: &mut App) -> Task<()> {
+    request_content(folder, cx)
 }
 
-fn request_content(folder: &Entity<Folder>, cx: &mut App) {
+fn request_content(folder: &Entity<Folder>, cx: &mut App) -> Task<()> {
     let path = folder.read(cx).path.clone();
     let folder = folder.downgrade();
     cx.spawn(async move |cx| {
         let result = daemon::list_dir(path, cx).await;
         // The folder is gone if no panel shows it anymore
         let _ = folder.update(cx, |folder, cx| folder.set_content(result, cx));
-    }).detach();
+    })
 }
 
 

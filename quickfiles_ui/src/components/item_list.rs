@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, ElementId, Entity, Hsla, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
+use gpui::{App, ElementId, SharedString, Entity, Hsla, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
-use quickfiles_core::files::QuickItem;
+use quickfiles_core::files::{ItemType, QuickItem};
 use crate::components::{EventHandler, TextInput};
-use crate::components::item::item;
+use crate::components::item::{Item, item};
 use crate::colors;
 use crate::features::files::{format_date, format_size};
 use crate::features::filter::Matcher;
@@ -16,6 +16,15 @@ use crate::structs::{Clipboard, ClipboardOperation};
 pub struct ItemClickedEvent {
     pub item: QuickItem,
     pub index: usize
+}
+
+/// A row whose name is being written.
+#[derive(Clone)]
+pub enum NameEditing {
+    /// The item at this path is being renamed
+    Rename(PathBuf, Entity<TextInput>),
+    /// A new item is being named, in a row under the current one
+    Create(Entity<TextInput>),
 }
 
 #[derive(IntoElement)]
@@ -29,8 +38,7 @@ pub struct ItemList {
     relative_numbers: bool,
     show_size: bool,
     show_date: bool,
-    /// The item being renamed, with the input editing its name
-    renaming: Option<(PathBuf, Entity<TextInput>)>,
+    editing: Option<NameEditing>,
     /// Outlines what it matches in the names
     highlight: Option<Matcher>,
     scroll_handle: Option<UniformListScrollHandle>,
@@ -67,8 +75,8 @@ impl ItemList {
         self
     }
 
-    pub fn renaming(mut self, renaming: Option<(PathBuf, Entity<TextInput>)>) -> Self {
-        self.renaming = renaming;
+    pub fn editing(mut self, editing: Option<NameEditing>) -> Self {
+        self.editing = editing;
         self
     }
 
@@ -99,7 +107,12 @@ impl RenderOnce for ItemList {
         let scroll_handle = self.scroll_handle;
         let selection = self.selection;
         let clipboard = self.clipboard;
-        let renaming = self.renaming;
+        let (renaming, creating) = match self.editing {
+            Some(NameEditing::Rename(path, input)) => (Some((path, input)), None),
+            Some(NameEditing::Create(input)) => (None, Some(input)),
+            None => (None, None),
+        };
+        let new_row = creating.as_ref().map(|_| new_row_index(current));
         let highlight = self.highlight;
         let (show_size, show_date) = (self.show_size, self.show_date);
         // Relative numbers need a current row to count from
@@ -108,9 +121,17 @@ impl RenderOnce for ItemList {
 
         uniform_list(
             self.id,
-            item_count,
+            item_count + new_row.is_some() as usize,
             move |range, _win, _cx| {
-                range.map(|idx| {
+                range.map(|row| {
+                    if let Some(input) = creating.as_ref().filter(|_| Some(row) == new_row) {
+                        return new_item_row(row, input.clone(), show_size, show_date)
+                            .when(number_origin.is_some(), |i| i.line_number_space(digits));
+                    }
+                    let idx = match new_row {
+                        Some(new_row) if row > new_row => row - 1,
+                        _ => row,
+                    };
                     let entry = items[idx].clone();
                     let action = on_click.clone();
                     let item_clone = entry.clone();
@@ -131,7 +152,7 @@ impl RenderOnce for ItemList {
                         .filter(|(path, _)| *path == item_clone.path)
                         .map(|(_, input)| input.clone());
 
-                    item(idx, entry)
+                    item(row, entry)
                         .name_input(name_input)
                         // Folders have no meaningful size: their column stays empty
                         .size(show_size.then(|| if item_clone.is_dir() { "".into() } else { format_size(item_clone.size).into() }))
@@ -166,6 +187,26 @@ impl RenderOnce for ItemList {
         .flex_basis(gpui::px(0.0))
         .flex_grow(1.0)
     }
+}
+
+/// Where the row of a new item goes: under the current one, or first.
+pub fn new_row_index(current: Option<usize>) -> usize {
+    current.map_or(0, |idx| idx + 1)
+}
+
+fn new_item_row(row: usize, input: Entity<TextInput>, show_size: bool, show_date: bool) -> Item {
+    let entry = QuickItem {
+        path: PathBuf::new(),
+        item_type: ItemType::File,
+        size: 0,
+        modified: None,
+        created: None,
+        hidden: false,
+    };
+    item(row, entry)
+        .name_input(Some(input))
+        .size(show_size.then(SharedString::default))
+        .date(show_date.then(SharedString::default))
 }
 
 /// A marked row's background, lighter under the cursor.
@@ -210,7 +251,7 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         relative_numbers: false,
         show_size: false,
         show_date: false,
-        renaming: None,
+        editing: None,
         highlight: None,
         scroll_handle: None,
         on_item_clicked: None,

@@ -84,6 +84,11 @@ pub async fn copy(from: PathBuf, to: PathBuf, overwrite: bool, cx: &AsyncApp) ->
     file_op(|id| Request::Copy { id, from, to, overwrite }, cx).await
 }
 
+/// Creates the item at `fragments` inside `folder`, with the missing folders before it.
+pub async fn create_path(folder: PathBuf, fragments: Vec<String>, is_dir: bool, cx: &AsyncApp) -> FileOpResult {
+    file_op(|id| Request::CreatePath { id, folder, fragments, is_dir }, cx).await
+}
+
 /// The owner and permissions of `path`.
 pub async fn inspect_item(path: PathBuf, cx: &AsyncApp) -> InspectItemResult {
     match request(|id| Request::InspectItem { id, path }, cx).await {

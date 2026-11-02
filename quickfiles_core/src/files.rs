@@ -96,6 +96,8 @@ pub enum FileOpError {
     AlreadyExists,
     #[error("Can't copy or move a folder inside itself")]
     DestinationInsideSource,
+    #[error("Invalid name: {0:?}")]
+    InvalidName(String),
     /// Any other error, as its message: an `io::Error` can't cross the daemon's socket
     #[error("{0}")]
     Io(String)

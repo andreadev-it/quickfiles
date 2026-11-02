@@ -55,10 +55,14 @@ pub enum Request {
         to: PathBuf,
         overwrite: bool,
     },
-    CreateFile {
+    /// Creates the item at `fragments` inside `folder`, with the folders
+    /// before it that are missing; the item is a folder when `is_dir`.
+    CreatePath {
         id: RequestId,
         #[serde(with = "crate::paths::native")]
-        path: PathBuf,
+        folder: PathBuf,
+        fragments: Vec<String>,
+        is_dir: bool,
     },
     Trash {
         id: RequestId,

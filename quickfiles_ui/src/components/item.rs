@@ -9,7 +9,7 @@ pub struct Item {
     pub entry: QuickItem,
     div: Stateful<Div>,
     /// Number shown before the name, and the digits to reserve for it
-    line_number: Option<(usize, usize)>,
+    line_number: Option<(Option<usize>, usize)>,
     /// Shown in place of the name while it is being edited
     name_input: Option<Entity<TextInput>>,
     /// Byte ranges of the name to outline
@@ -23,7 +23,13 @@ impl Item {
     /// Shows `number` before the name, right aligned in a space wide `digits` characters
     /// so that the names of all the rows line up.
     pub fn line_number(mut self, number: usize, digits: usize) -> Self {
-        self.line_number = Some((number, digits));
+        self.line_number = Some((Some(number), digits));
+        self
+    }
+
+    /// Leaves the space of a line number without showing one.
+    pub fn line_number_space(mut self, digits: usize) -> Self {
+        self.line_number = Some((None, digits));
         self
     }
 
@@ -85,7 +91,7 @@ impl RenderOnce for Item {
                     .text_right()
                     .text_color(colors::TEXT_MUTED)
                     .font_weight(FontWeight::NORMAL)
-                    .child(number.to_string())
+                    .children(number.map(|number| number.to_string()))
             ))
             .map(|d| {
                 let is_dir = self.entry.is_dir();

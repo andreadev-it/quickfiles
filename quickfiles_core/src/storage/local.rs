@@ -40,8 +40,19 @@ impl Storage for LocalFs {
         copy_item(from, to)
     }
 
-    fn create_file(&self, path: &Path) -> Result<(), FileOpError> {
-        File::create_new(path)?;
+    fn create_item(&self, base_folder: &Path, new_path: &Path, is_dir: bool) -> Result<(), FileOpError> {
+        if !fs::metadata(base_folder)?.is_dir() {
+            return Err(FileOpError::NotFound);
+        }
+        let path = base_folder.join(new_path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if is_dir {
+            fs::create_dir(&path)?;
+        } else {
+            File::create_new(&path)?;
+        }
         Ok(())
     }
 
@@ -218,7 +229,7 @@ mod tests {
 
         assert_eq!(LocalFs.move_item(&a, &b, false), Err(FileOpError::AlreadyExists));
         assert_eq!(LocalFs.copy(&a, &b, false), Err(FileOpError::AlreadyExists));
-        assert_eq!(LocalFs.create_file(&b), Err(FileOpError::AlreadyExists));
+        assert_eq!(LocalFs.create_item(&dir.0, Path::new("b"), false), Err(FileOpError::AlreadyExists));
         assert_eq!(fs::read_to_string(&b).unwrap(), "b");
 
         LocalFs.move_item(&a, &b, true).unwrap();

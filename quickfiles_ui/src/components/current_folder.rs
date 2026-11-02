@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
 use crate::daemon;
-use crate::components::item_list::{item_list, scroll_by_rows, set_scroll_offset, visible_rows};
+use crate::components::item_list::{NameEditing, item_list, new_row_index, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::files::sort_items;
@@ -14,7 +14,7 @@ use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
 use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch]);
+actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -81,8 +81,7 @@ pub struct CurrentFolder {
     search: Option<Entity<Search>>,
     /// Only the items whose name it matches are shown
     filter: SearchQuery,
-    /// The item being renamed, with the input editing its name
-    renaming: Option<(PathBuf, Entity<TextInput>)>,
+    editing: Option<NameEditing>,
     /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
 }
@@ -113,7 +112,7 @@ impl CurrentFolder {
             scroll_handle: UniformListScrollHandle::new(),
             search: None,
             filter: SearchQuery::default(),
-            renaming: None,
+            editing: None,
             focus_handle: cx.focus_handle()
         };
         view.on_path_changed(path, cx);
@@ -147,7 +146,7 @@ impl CurrentFolder {
 
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_search(cx);
-        self.renaming = None;
+        self.editing = None;
         ShownFolder::show(self, Some(path), cx);
     }
 
@@ -386,7 +385,7 @@ impl CurrentFolder {
     fn refresh_folder(&mut self, _: &RefreshFolder, _: &mut Window, cx: &mut Context<Self>) {
         self.update_path_cache(cx);
         if let Some(folder) = self.folder.folder() {
-            reload_folder(folder, cx);
+            reload_folder(folder, cx).detach();
         }
     }
 
@@ -426,7 +425,7 @@ impl CurrentFolder {
                 });
             }
 
-            reload(folder, cx);
+            reload(folder, cx).await;
         }).detach();
     }
 
@@ -484,7 +483,7 @@ impl CurrentFolder {
                     Err(e) => eprintln!("Could not paste {}: {e}", from.display()),
                 }
             }
-            reload(folder, cx);
+            reload(folder, cx).await;
         }).detach();
     }
 
@@ -600,18 +599,14 @@ impl CurrentFolder {
         });
         cx.subscribe_in(&input, window, Self::on_rename_key).detach();
         window.focus(&input.focus_handle(cx), cx);
-        self.renaming = Some((item.path, input));
+        self.editing = Some(NameEditing::Rename(item.path, input));
         cx.notify();
     }
 
     fn on_rename_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
         match key {
             SpecialKey::Enter | SpecialKey::ShiftEnter => self.finish_rename(window, cx),
-            SpecialKey::Escape => {
-                self.renaming = None;
-                window.focus(&self.focus_handle, cx);
-                cx.notify();
-            }
+            SpecialKey::Escape => self.cancel_editing(window, cx),
             SpecialKey::Tab => self.rename_next(window, cx),
             SpecialKey::ShiftTab => self.rename_prev(window, cx),
         }
@@ -639,12 +634,78 @@ impl CurrentFolder {
     /// Renames the item to the input's name, keeping it the current one.
     /// An empty name, or one with a path separator, is ignored.
     fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((from, input)) = self.renaming.take() else { return };
+        let Some(NameEditing::Rename(from, input)) = self.editing.take() else { return };
         window.focus(&self.focus_handle, cx);
         cx.notify();
 
         let new_name = input.read(cx).text().to_string();
         self.send_renames(vec![(from, new_name)], true, cx);
+    }
+
+    fn cancel_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editing = None;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn create(&mut self, _: &Create, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_tab_folder(cx) {
+            return;
+        }
+        let input = cx.new(|cx| TextInput::new("", cx));
+        cx.subscribe_in(&input, window, Self::on_create_key).detach();
+        window.focus(&input.focus_handle(cx), cx);
+        self.editing = Some(NameEditing::Create(input));
+        self.scroll_handle.scroll_to_item(new_row_index(self.current), ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn on_create_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            SpecialKey::Enter | SpecialKey::ShiftEnter => self.finish_create(window, cx),
+            SpecialKey::Escape => self.cancel_editing(window, cx),
+            SpecialKey::Tab | SpecialKey::ShiftTab => {}
+        }
+    }
+
+    /// Creates the item written in the input: a folder when it ends with a
+    /// separator, inside the folders before it, which are created when missing.
+    /// Then the folder holding it is opened, with the item as the current one.
+    fn finish_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(NameEditing::Create(input)) = self.editing.take() else { return };
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+
+        let text = input.read(cx).text().to_string();
+        let Some((fragments, is_dir)) = path_fragments(&text) else { return };
+        let folder_path = self.tab.read(cx).path();
+        let folder = self.folder.folder().map(|folder| folder.downgrade());
+        let tab = self.tab.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Err(e) = daemon::create_path(folder_path.clone(), fragments.clone(), is_dir, cx).await {
+                eprintln!("Could not create {text}: {e}");
+                return;
+            }
+            // path_fragments never gives an empty list
+            let Some((name, parents)) = fragments.split_last() else { return };
+            let containing = parents.iter().fold(folder_path.clone(), |path, fragment| path.join(fragment));
+            let stays = containing == folder_path;
+            if stays {
+                // Selected before the reload, the name would fall back to the first item
+                reload(folder, cx).await;
+            }
+            let _ = tab.update(cx, |tab, cx| {
+                // The tab may have moved elsewhere while creating
+                if tab.path() != folder_path {
+                    return;
+                }
+                if stays {
+                    tab.select(Some(name.clone()), cx);
+                } else {
+                    tab.navigate_to_item(containing, Some(name.clone()), cx);
+                }
+            });
+        }).detach();
     }
 
     /// Replaces the search's matches in the current item's name, then moves to
@@ -711,7 +772,7 @@ impl CurrentFolder {
                     Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
                 }
             }
-            reload(folder, cx);
+            reload(folder, cx).await;
         }).detach();
     }
 
@@ -773,6 +834,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::clear_clipboard))
             .on_action(cx.listener(Self::open_search))
             .on_action(cx.listener(Self::rename))
+            .on_action(cx.listener(Self::create))
             .flex()
             .flex_col()
             .flex_grow(2.0)
@@ -799,7 +861,7 @@ impl Render for CurrentFolder {
                     .clipboard(cx.state().clipboard.read(cx).clone())
                     .relative_numbers(*cx.state().relative_numbers.read(cx))
                     .columns(*cx.state().show_size.read(cx), *cx.state().show_date.read(cx))
-                    .renaming(self.renaming.clone())
+                    .editing(self.editing.clone())
                     .highlight(highlight)
                     .track_scroll(&self.scroll_handle)
                     .on_item_clicked(
@@ -815,10 +877,23 @@ impl Render for CurrentFolder {
 }
 
 /// Reads the folder again once its operations are done, if a panel still shows it.
-fn reload(folder: Option<WeakEntity<Folder>>, cx: &mut AsyncApp) {
+async fn reload(folder: Option<WeakEntity<Folder>>, cx: &mut AsyncApp) {
     if let Some(folder) = folder.and_then(|folder| folder.upgrade()) {
-        cx.update(|cx| reload_folder(&folder, cx));
+        cx.update(|cx| reload_folder(&folder, cx)).await;
     }
+}
+
+/// The fragments of a path written by the user, and whether it names a folder:
+/// it does when it ends with a separator. `None` when nothing is written.
+fn path_fragments(text: &str) -> Option<(Vec<String>, bool)> {
+    let (text, is_dir) = match text.strip_suffix(std::path::is_separator) {
+        Some(text) => (text, true),
+        None => (text, false),
+    };
+    if text.is_empty() {
+        return None;
+    }
+    Some((text.split(std::path::is_separator).map(String::from).collect(), is_dir))
 }
 
 /// Whether `name` can be an item's name inside a folder.

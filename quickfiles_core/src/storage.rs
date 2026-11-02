@@ -19,8 +19,10 @@ pub trait Storage {
     /// Copies a file, or a folder with all its content. Without `overwrite` an existing `to` is an error.
     fn copy(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError>;
 
-    /// Creates an empty file; an existing item at `path` is an error.
-    fn create_file(&self, path: &Path) -> Result<(), FileOpError>;
+    /// Creates an empty file, or a folder when `is_dir`, at `relative` inside
+    /// `folder`, with the folders before it that are missing. An existing item
+    /// at its place is an error, and so is a missing `folder`.
+    fn create_item(&self, folder: &Path, relative: &Path, is_dir: bool) -> Result<(), FileOpError>;
 
     /// Moves a file or folder to the trash, where the user can recover it.
     fn trash(&self, path: &Path) -> Result<(), FileOpError>;
