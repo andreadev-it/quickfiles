@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use gpui::{Action, App, AsyncApp, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::SortKey;
@@ -396,16 +397,35 @@ impl CurrentFolder {
         // TODO: ask for confirmation when the mode is Permanent, once dialogs exist
         let mode = cx.state().config.read(cx).delete_mode;
         let folder = self.folder.folder().map(|folder| folder.downgrade());
+        let folder_path = self.tab.read(cx).path();
+        let shown: Vec<PathBuf> = self.items.read(cx).iter().map(|item| item.path.clone()).collect();
+        let current = self.current;
         let tab = self.tab.downgrade();
         cx.spawn(async move |_, cx| {
+            let mut deleted = HashSet::new();
             for path in paths {
                 match daemon::delete(path.clone(), mode, cx).await {
                     Ok(()) => {
                         let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
+                        deleted.insert(path);
                     }
                     Err(e) => eprintln!("Could not delete {}: {e}", path.display()),
                 }
             }
+
+            // update selected item if needed
+            if current.is_some_and(|idx| shown.get(idx).is_some_and(|path| deleted.contains(path))) {
+                let remaining: Vec<&PathBuf> = shown.iter().filter(|path| !deleted.contains(*path)).collect();
+                let next = current.and_then(|current| remaining.get(current).or(remaining.last()));
+                let next_name = next.and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned());
+                let _ = tab.update(cx, |tab, cx| {
+                    // The tab may have moved elsewhere while deleting
+                    if tab.path() == folder_path {
+                        tab.select(next_name, cx);
+                    }
+                });
+            }
+
             reload(folder, cx);
         }).detach();
     }
