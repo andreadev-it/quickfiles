@@ -22,7 +22,7 @@ pub trait Storage {
     /// Creates an empty file, or a folder when `is_dir`, at `relative` inside
     /// `folder`, with the folders before it that are missing. An existing item
     /// at its place is an error, and so is a missing `folder`.
-    fn create_item(&self, folder: &Path, relative: &Path, is_dir: bool) -> Result<(), FileOpError>;
+    fn create_item(&self, base_folder: &Path, new_path: &Path, is_dir: bool) -> Result<(), FileOpError>;
 
     /// Moves a file or folder to the trash, where the user can recover it.
     fn trash(&self, path: &Path) -> Result<(), FileOpError>;
