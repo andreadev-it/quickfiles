@@ -17,11 +17,18 @@ impl Focusable for AppRoot {
 }
 
 impl AppRoot {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sidebar_visible = cx.state().sidebar_visible.clone();
         cx.observe(&sidebar_visible, |_, _, cx| cx.notify()).detach();
         // The list of tabs is not an entity: it changes through update_global
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
+        // Coming back to the window keeps an ongoing rename or search focused
+        cx.observe_window_activation(window, |this, window, cx| {
+            let focus_handle = this.focus_handle(cx);
+            if window.is_window_active() && !focus_handle.contains_focused(window, cx) {
+                window.focus(&focus_handle, cx);
+            }
+        }).detach();
 
         let tablayout_view = cx.new(TabLayout::new);
         let cur_folder_view = tablayout_view.read(cx).cur_folder_view().clone();
