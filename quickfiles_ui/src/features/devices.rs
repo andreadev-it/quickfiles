@@ -1,4 +1,6 @@
+use std::path::Path;
 use gpui::App;
+use quickfiles_core::devices::{Device, DeviceKind};
 use crate::features::tabs::TabExtension;
 use crate::structs::StateExtension;
 
@@ -12,6 +14,23 @@ pub fn device_key(index: usize) -> Option<char> {
 
 pub fn device_index(key: char) -> Option<usize> {
     DEVICE_KEYS.iter().position(|k| *k == key)
+}
+
+pub fn device_icon(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Root => "desktop-tower",
+        DeviceKind::HardDrive => "hard-drives",
+        DeviceKind::Disc => "disc",
+        DeviceKind::Usb => "usb",
+        DeviceKind::Unknown => "question-mark",
+    }
+}
+
+/// The innermost device holding `path`: a disk mounted inside the root wins over the root.
+pub fn device_containing<'a>(path: &Path, devices: &'a [Device]) -> Option<&'a Device> {
+    devices.iter()
+        .filter(|device| path.starts_with(&device.mount_point))
+        .max_by_key(|device| device.mount_point.components().count())
 }
 
 pub fn navigate_to_device(index: usize, cx: &mut App) {
@@ -33,5 +52,22 @@ mod tests {
         assert_eq!(device_index('a'), None);
         assert_eq!(device_key(9), Some('0'));
         assert_eq!(device_key(10), None);
+    }
+
+    #[test]
+    fn the_innermost_device_holds_the_path() {
+        let device = |mount_point: &str| Device {
+            name: mount_point.to_string(),
+            mount_point: mount_point.into(),
+            total: 0,
+            available: 0,
+            kind: DeviceKind::Unknown,
+        };
+        let devices = [device("/"), device("/run/media/usb")];
+        let name = |path: &str| device_containing(Path::new(path), &devices).map(|device| device.name.as_str());
+        assert_eq!(name("/run/media/usb/photos"), Some("/run/media/usb"));
+        assert_eq!(name("/run/media/usb2"), Some("/"));
+        assert_eq!(name("/home"), Some("/"));
+        assert_eq!(device_containing(Path::new("/home"), &[]), None);
     }
 }

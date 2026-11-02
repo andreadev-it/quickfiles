@@ -1,10 +1,10 @@
 use gpui::{Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window, div};
 
 use quickfiles_core::config::Config;
-use quickfiles_core::devices::{Device, DeviceKind};
+use quickfiles_core::devices::Device;
 use crate::colors;
 use crate::components::{KeyHint, ProgressBar, SidebarSection, icon};
-use crate::features::devices::{device_key, navigate_to_device};
+use crate::features::devices::{device_icon, device_key, navigate_to_device};
 use crate::input::{self, InputState, Operator};
 use crate::structs::StateExtension;
 
@@ -66,16 +66,6 @@ impl Render for DevicesPanel {
         }).collect::<Vec<_>>();
 
         SidebarSection::new("Devices").children(rows)
-    }
-}
-
-fn device_icon(kind: DeviceKind) -> &'static str {
-    match kind {
-        DeviceKind::Root => "desktop-tower",
-        DeviceKind::HardDrive => "hard-drives",
-        DeviceKind::Disc => "disc",
-        DeviceKind::Usb => "usb",
-        DeviceKind::Unknown => "question-mark",
     }
 }
 

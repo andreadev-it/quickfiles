@@ -52,46 +52,58 @@ impl RenderOnce for TabList {
         self.div
             .flex()
             .flex_row()
-            .gap(px(0.5))
-            .items_center()
             .border_color(colors::BORDER_COLOR)
             .border_b_1()
-            .children(
-                tabs.into_iter().map(|(tab_name, tab_id)| {
-                    let is_curtab = tab_id.eq(&self.cur_tab_id);
-                    let action = self.on_tab_clicked.clone();
+            .child(
+                div()
+                    .id("tab_list_inner")
+                    .flex()
+                    .flex_row()
+                    // A zero basis keeps the tabs from widening the layout below
+                    .flex_grow(1.0)
+                    .flex_basis(px(0.0))
+                    .gap(px(0.5))
+                    .items_center()
+                    .overflow_x_scroll()
+                    .children(
+                        tabs.into_iter().map(|(tab_name, tab_id)| {
+                            let is_curtab = tab_id.eq(&self.cur_tab_id);
+                            let action = self.on_tab_clicked.clone();
 
-                    div()
-                        .border_color(colors::BORDER_COLOR)
-                        .border_r_1()
-                        .bg(colors::BACKGROUND)
-                        .px_2()
-                        .py_1()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .when(
-                            is_curtab,
-                            |d| d.bg(colors::BACKGROUND_ALT)
-                        )
-                        .when(
-                            !is_curtab,
-                            |d| d.cursor_pointer()
-                                .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
-                                .on_mouse_down(
-                                    MouseButton::Left, 
-                                    move |_, win, app| {
-                                        if let Some(handler) = &action {
-                                            let evt = TabClickedEvent {
-                                                id: tab_id
-                                            };
-                                            handler(evt, win, app);
-                                        }
-                                    }
+                            div()
+                                .border_color(colors::BORDER_COLOR)
+                                .border_r_1()
+                                .bg(colors::BACKGROUND)
+                                .px_2()
+                                .py_1()
+                                .h_full()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .flex()
+                                .items_center()
+                                .when(
+                                    is_curtab,
+                                    |d| d.bg(colors::BACKGROUND_ALT)
                                 )
-                        )
-                        .child(tab_name)
-                })
+                                .when(
+                                    !is_curtab,
+                                    |d| d.cursor_pointer()
+                                        .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
+                                        .on_mouse_down(
+                                            MouseButton::Left, 
+                                            move |_, win, app| {
+                                                if let Some(handler) = &action {
+                                                    let evt = TabClickedEvent {
+                                                        id: tab_id
+                                                    };
+                                                    handler(evt, win, app);
+                                                }
+                                            }
+                                        )
+                                )
+                                .child(tab_name)
+                        })
+                    )
             )
     }
 }

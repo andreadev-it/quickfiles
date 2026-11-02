@@ -1,17 +1,27 @@
 use std::{path::{Path, PathBuf}, sync::Arc};
-use gpui::{App, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px};
+use gpui::{App, Div, prelude::FluentBuilder, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px};
 use itertools::Itertools;
+use quickfiles_core::devices::{Device, DeviceKind};
 use crate::{colors, components::{EventHandler, crumb::crumb}};
+use crate::features::devices::{device_containing, device_icon};
 
 #[derive(Clone, Debug)]
 pub struct CrumbClickedEvent {
     pub path: PathBuf
 }
 
+/// One step of the path the breadcrumbs show.
+struct CrumbEntry {
+    path: PathBuf,
+    label: SharedString,
+    icon: Option<&'static str>,
+    active: bool,
+}
+
 #[derive(IntoElement)]
 pub struct Breadcrumbs {
     div: Stateful<Div>,
-    crumbs: Vec<(PathBuf, SharedString, bool)>,
+    crumbs: Vec<CrumbEntry>,
     on_crumb_clicked: Option<EventHandler<CrumbClickedEvent>>
 }
 
@@ -56,14 +66,14 @@ impl RenderOnce for Breadcrumbs {
                         self.crumbs
                             .iter()
                             .enumerate()
-                            .map(|(index, (crumb_path, crumb_label, active))| {
-                                let path = crumb_path.clone();
-                                let path_clone = path.clone();
+                            .map(|(index, entry)| {
+                                let path_clone = entry.path.clone();
                                 let action = self.on_crumb_clicked.clone();
                                 
                                 div().child(
-                                    crumb(("crumb", index), crumb_label)
-                                        .active(*active)
+                                    crumb(("crumb", index), entry.label.clone())
+                                        .active(entry.active)
+                                        .when_some(entry.icon, |crumb, name| crumb.icon(name))
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             move |_, win, app| {
@@ -84,22 +94,22 @@ impl RenderOnce for Breadcrumbs {
     }
 }
 
-pub fn breadcrumbs(id: impl Into<ElementId>, path: &Path) -> Breadcrumbs {
-    let crumbs = path_to_crumbs(path);
-    
+/// Starts from the device holding `path`, or from the computer's root while
+/// no device holds it, as before the daemon lists them.
+pub fn breadcrumbs(id: impl Into<ElementId>, path: &Path, devices: &[Device]) -> Breadcrumbs {
     Breadcrumbs { 
-        crumbs,
+        crumbs: path_to_crumbs(path, devices),
         on_crumb_clicked: None,
         div: div().id(id),
     }
 }
 
-fn path_to_crumbs(path: &Path) -> Vec<(PathBuf, SharedString, bool)> {
-    let path = path.to_path_buf();
-    
-    let mut crumbs: Vec<(PathBuf, SharedString, bool)> = path.ancestors()
+fn path_to_crumbs(path: &Path, devices: &[Device]) -> Vec<CrumbEntry> {
+    let device = device_containing(path, devices);
+    let mut crumbs: Vec<CrumbEntry> = path.ancestors()
+        .take_while(|ancestor| device.is_none_or(|device| ancestor.starts_with(&device.mount_point)))
         .enumerate()
-        .map(|(index, ancestor)| crumb_data_from_path(ancestor, index == 0))
+        .map(|(index, ancestor)| crumb_entry(ancestor, index == 0, device))
         .collect();
 
     crumbs.reverse();
@@ -107,18 +117,22 @@ fn path_to_crumbs(path: &Path) -> Vec<(PathBuf, SharedString, bool)> {
     crumbs
 }
 
-fn crumb_data_from_path(path: &Path, active: bool) -> (PathBuf, SharedString, bool) {
-    let label = if path.parent().is_none() {
-        "root".to_string()
-    } else {
-        path.file_name()
-            .map(|str| str.to_string_lossy().to_string())
-            .unwrap_or("unknown".to_string())
+fn crumb_entry(path: &Path, active: bool, device: Option<&Device>) -> CrumbEntry {
+    let (label, icon) = match device {
+        Some(device) if path == device.mount_point => (device.name.clone(), Some(device_icon(device.kind))),
+        _ if path.parent().is_none() => ("root".to_string(), Some(device_icon(DeviceKind::Root))),
+        _ => (
+            path.file_name()
+                .map(|str| str.to_string_lossy().to_string())
+                .unwrap_or("unknown".to_string()),
+            None
+        ),
     };
     
-    (
-        path.to_owned(),
-        label.into(),
-        active
-    )
+    CrumbEntry {
+        path: path.to_owned(),
+        label: label.into(),
+        icon,
+        active,
+    }
 }
