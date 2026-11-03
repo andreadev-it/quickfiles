@@ -857,7 +857,7 @@ impl Render for CurrentFolder {
             .flex_grow(2.0)
             .flex_basis(px(0.0))
             .children(self.search.clone())
-            .when(is_loading, |el| el.child(spinner("cur_folder_loading")))
+            .when(is_loading, |el| el.child(div().py_1().child(spinner("cur_folder_loading"))))
             .when(
                 is_empty,
                 |el| el.child(
