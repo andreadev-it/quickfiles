@@ -23,6 +23,14 @@ pub struct Open {
     pub with: Option<String>,
 }
 
+/// Runs `command` in the current folder; `${folder}` and `${file}` become
+/// the paths of the current folder and of the current item.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = current_folder)]
+pub struct Execute {
+    pub command: String,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SelectionKind {
@@ -514,6 +522,14 @@ impl CurrentFolder {
         }
     }
 
+    fn execute(&mut self, action: &Execute, _: &mut Window, cx: &mut Context<Self>) {
+        let folder = self.tab.read(cx).path();
+        let file = self.selected_item(cx).map(|item| item.path);
+        if let Err(e) = run_command(&action.command, &folder, file.as_deref()) {
+            eprintln!("Could not run \"{}\": {}", action.command, e);
+        }
+    }
+
     /// The number of items of the shown folder, once it is loaded.
     pub fn item_count(&self, cx: &App) -> Option<usize> {
         match self.folder.folder()?.read(cx).content() {
@@ -818,6 +834,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::scroll_half_page_up))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::open))
+            .on_action(cx.listener(Self::execute))
             .on_action(cx.listener(Self::jump_back))
             .on_action(cx.listener(Self::jump_forward))
             .on_action(cx.listener(Self::toggle_selection))
@@ -910,4 +927,28 @@ fn open_path(path: &Path, with: Option<String>) {
     if let Err(e) = result {
         eprintln!("Could not open {}: {}", path.display(), e);
     }
+}
+
+/// Splits `command` on whitespace before replacing the placeholders, so paths
+/// with spaces stay one argument.
+fn run_command(command: &str, folder: &Path, file: Option<&Path>) -> std::io::Result<()> {
+    let folder = folder.to_string_lossy();
+    let file = file.map(|file| file.to_string_lossy());
+    let mut args = Vec::new();
+    for word in command.split_whitespace() {
+        if word.contains("${file}") && file.is_none() {
+            return Err(std::io::Error::other("no current item for ${file}"));
+        }
+        let word = word.replace("${folder}", &folder);
+        args.push(match &file {
+            Some(file) => word.replace("${file}", file),
+            None => word,
+        });
+    }
+    let Some((program, args)) = args.split_first() else {
+        return Err(std::io::Error::other("empty command"));
+    };
+    let mut child = std::process::Command::new(program).args(args).current_dir(folder.as_ref()).spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
