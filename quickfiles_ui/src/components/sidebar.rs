@@ -20,7 +20,9 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .flex_basis(px(150.0))
+            .max_w(px(200.0))
+            .flex_none()
+            .overflow_hidden()
             .border_x_1()
             .border_t_1()
             .border_color(colors::BORDER_COLOR)

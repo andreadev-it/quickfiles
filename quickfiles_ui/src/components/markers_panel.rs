@@ -48,12 +48,13 @@ impl Render for MarkersPanel {
                 .px_2()
                 .child(icon(icon_name.to_string()))
                 .child(
-                    // Ellipsis at the start keeps the end of the path visible
                     div()
                         .flex_grow_1()
+                        // Without it the text never shrinks below its own width, so the ellipsis never appears
+                        .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_ellipsis_start()
+                        .text_ellipsis()
                         // A path without a last component ("/") is shown whole
                         .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
                 )

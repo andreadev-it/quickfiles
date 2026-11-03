@@ -55,9 +55,11 @@ impl Render for DevicesPanel {
                         .child(
                             div()
                                 .flex_grow_1()
+                                // Without it the text never shrinks below its own width, so the ellipsis never appears
+                                .min_w_0()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_ellipsis_start()
+                                .text_ellipsis()
                                 .child(device.name.clone())
                         )
                         .children(device_key(index).map(|key| KeyHint::new(key.to_string(), show_hints)))

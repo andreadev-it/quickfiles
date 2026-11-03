@@ -19,6 +19,8 @@ impl KeyHint {
 impl RenderOnce for KeyHint {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
+            .flex_none()
+            .whitespace_nowrap()
             .px_1()
             .bg(colors::BACKGROUND_ALT)
             .rounded_sm()
