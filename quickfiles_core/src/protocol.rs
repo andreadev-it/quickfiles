@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 use crate::devices::Device;
-use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
+use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
 
 /// Far above any real message: it only stops a corrupted length from
 /// allocating gigabytes.
@@ -79,6 +79,11 @@ pub enum Request {
         #[serde(with = "crate::paths::native")]
         path: PathBuf,
     },
+    Thumbnail {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
 }
 
 /// The daemon's answers, each with the id of the request it answers.
@@ -100,6 +105,10 @@ pub enum Response {
     InspectItem {
         id: RequestId,
         result: Result<ItemDetails, FileOpError>,
+    },
+    Thumbnail {
+        id: RequestId,
+        result: Result<Thumbnail, ThumbnailError>,
     },
 }
 

@@ -9,6 +9,7 @@ async-channel = "2.5.0"
 chrono = "0.4.44"
 directories = "6.0.0"
 gpui-unofficial = "1.24.2"
+image = { version = "0.25.10", default-features = false }
 interprocess = "2.4.6"
 itertools = "0.14.0"
 open = "5.3.3"

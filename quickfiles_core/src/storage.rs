@@ -4,6 +4,7 @@
 
 mod local;
 
+use std::io::{BufRead, Seek};
 use std::path::Path;
 use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
 
@@ -32,4 +33,7 @@ pub trait Storage {
 
     /// Owner and permissions of the item at `path`; a link is inspected, not its target.
     fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError>;
+
+    /// The content of the file at `path`, to read.
+    fn open_file(&self, path: &Path) -> Result<impl BufRead + Seek, FileOpError>;
 }

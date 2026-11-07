@@ -1,14 +1,22 @@
-use gpui::{Entity, FontWeight, Render, Subscription, UniformListScrollHandle, Window, div, prelude::*, px};
+use std::sync::Arc;
+use std::time::Duration;
+use gpui::{App, Entity, FontWeight, ObjectFit, Render, RenderImage, Subscription, Task, UniformListScrollHandle, Window, div, img, prelude::*, px};
+use image::{Frame, RgbaImage};
 use crate::colors;
+use crate::daemon;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::spinner;
 use crate::components::item_list::{item_list, set_scroll_offset};
-use quickfiles_core::files::QuickItem;
+use quickfiles_core::files::{QuickItem, Thumbnail, ThumbnailError};
 use crate::features::files::sort_items;
 use crate::structs::{FolderContent, FolderPanel, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent};
 
-/// Preview of the selected item: the children of a folder, or an empty
-/// panel for files.
+/// How long an item must stay selected before its thumbnail is asked for,
+/// so that moving quickly through the items asks for none of them.
+const THUMBNAIL_DELAY: Duration = Duration::from_millis(120);
+
+/// Preview of the selected item: the children of a folder, or the
+/// thumbnail of an image.
 pub struct Preview {
     folder: ShownFolder,
     // Sorted copy of the folder's items, rebuilt when it or the order changes
@@ -16,6 +24,9 @@ pub struct Preview {
     scroll_handle: UniformListScrollHandle,
     tab: Entity<TabData>,
     tab_sub: Subscription,
+    thumbnail: Option<Result<Arc<RenderImage>, ThumbnailError>>,
+    // Replaced when another item is selected: dropping it cancels the request and ignores its answer
+    thumbnail_task: Option<Task<()>>,
 }
 
 impl Preview {
@@ -27,6 +38,7 @@ impl Preview {
         cx.observe(&clipboard, |_, _, cx| cx.notify()).detach();
         let show_hidden = cx.state().show_hidden.clone();
         cx.observe(&show_hidden, |this, _, cx| this.rebuild_items(cx)).detach();
+        cx.on_release(|this, cx| this.clear_thumbnail(cx)).detach();
 
         let mut view = Self {
             folder: ShownFolder::default(),
@@ -34,6 +46,8 @@ impl Preview {
             scroll_handle: UniformListScrollHandle::new(),
             tab_sub: cx.subscribe(&tab, Self::on_tab_event),
             tab,
+            thumbnail: None,
+            thumbnail_task: None,
         };
         // The current folder may have selected its item already: show it now
         let selected = cur_folder.read(cx).selected_item(cx);
@@ -53,10 +67,28 @@ impl Preview {
         }
     }
 
-    /// Shows the content of `item` if it is a folder; files have no preview yet.
+    /// Shows the content of `item` if it is a folder, or its thumbnail if it is an image.
     pub fn show(&mut self, item: Option<QuickItem>, cx: &mut Context<Self>) {
+        self.clear_thumbnail(cx);
+        let file = item.as_ref().filter(|item| !item.is_dir()).map(|item| item.path.clone());
+        self.thumbnail_task = file.map(|path| cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(THUMBNAIL_DELAY).await;
+            let thumbnail = daemon::thumbnail(path, cx).await.and_then(render_image);
+            let _ = this.update(cx, |this, cx| {
+                this.thumbnail = Some(thumbnail);
+                cx.notify();
+            });
+        }));
         let folder = item.filter(QuickItem::is_dir).map(|item| item.path);
         ShownFolder::show(self, folder, cx);
+    }
+
+    fn clear_thumbnail(&mut self, cx: &mut App) {
+        if let Some(Ok(image)) = self.thumbnail.take() {
+            // The windows keep every image they drew until told to drop it. Deferred,
+            // because the window that is updating now would be skipped
+            cx.defer(move |cx| cx.drop_image(image, None));
+        }
     }
 
     fn rebuild_items(&mut self, cx: &mut Context<Self>) {
@@ -90,8 +122,28 @@ impl Render for Preview {
         let panel = div()
             .flex()
             .flex_col()
-            .flex_grow_1()
-            .flex_basis(px(0.0));
+            .flex_grow(2.0)
+            .flex_basis(px(0.0))
+            // Otherwise the panel would grow to fit an image larger than its share
+            .min_w_0()
+            .min_h_0();
+
+        match &self.thumbnail {
+            // Most files are not images: they just have no preview
+            Some(Err(ThumbnailError::UnsupportedFormat)) | None => {}
+            Some(Err(error)) => return panel.child(
+                div()
+                    .bg(colors::BACKGROUND_MARK)
+                    .child(error.to_string())
+            ),
+            Some(Ok(image)) => return panel.child(
+                img(image.clone())
+                    .w_full()
+                    .flex_grow_1()
+                    .min_h_0()
+                    .object_fit(ObjectFit::Contain)
+            ),
+        }
 
         match self.folder.folder() {
             None => panel,
@@ -122,4 +174,15 @@ impl Render for Preview {
             }
         }
     }
+}
+
+/// The thumbnail as GPUI draws it, with its pixels in BGRA.
+fn render_image(thumbnail: Thumbnail) -> Result<Arc<RenderImage>, ThumbnailError> {
+    let Thumbnail { width, height, mut rgba } = thumbnail;
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let buffer = RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| ThumbnailError::InvalidImage("fewer pixels than its size".to_string()))?;
+    Ok(Arc::new(RenderImage::new([Frame::new(buffer)])))
 }

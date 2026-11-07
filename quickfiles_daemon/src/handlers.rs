@@ -7,6 +7,7 @@ mod inspect_item;
 mod list_devices;
 mod list_dir;
 mod move_item;
+mod thumbnail;
 mod trash;
 
 use quickfiles_core::protocol::{Request, Response};
@@ -22,5 +23,6 @@ pub fn handle(request: Request, storage: &impl Storage) -> Response {
         Request::Trash { id, path } => trash::trash(id, &path, storage),
         Request::Delete { id, path } => delete::delete(id, &path, storage),
         Request::InspectItem { id, path } => inspect_item::inspect_item(id, &path, storage),
+        Request::Thumbnail { id, path } => thumbnail::thumbnail(id, &path, storage),
     }
 }

@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use chrono::DateTime;
 use std::fs::{self, DirEntry, File, Metadata};
-use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, ErrorKind, Seek};
 use std::path::{Path, PathBuf};
 use crate::files::{FileOpError, ItemDetails, ItemType, LoadDirError, QuickItem};
 use super::Storage;
@@ -64,6 +64,10 @@ impl Storage for LocalFs {
 
     fn delete(&self, path: &Path) -> Result<(), FileOpError> {
         remove_item(path)
+    }
+
+    fn open_file(&self, path: &Path) -> Result<impl BufRead + Seek, FileOpError> {
+        Ok(BufReader::new(File::open(path)?))
     }
 
     fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError> {

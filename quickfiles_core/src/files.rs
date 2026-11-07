@@ -114,6 +114,29 @@ impl From<io::Error> for FileOpError {
     }
 }
 
+/// The longest side of a thumbnail, as the "x-large" size of the freedesktop thumbnail cache.
+pub const THUMBNAIL_SIZE: u32 = 512;
+
+/// An image reduced to fit in `THUMBNAIL_SIZE`, as RGBA pixels row by row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Thumbnail {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Error, PartialEq, Serialize, Deserialize)]
+pub enum ThumbnailError {
+    #[error(transparent)]
+    File(#[from] FileOpError),
+    #[error("Unsupported image format")]
+    UnsupportedFormat,
+    #[error("Image too large to decode")]
+    TooLarge,
+    #[error("Invalid image: {0}")]
+    InvalidImage(String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

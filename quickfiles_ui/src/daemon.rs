@@ -13,7 +13,7 @@ use gpui::{App, AsyncApp, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::config::DeleteMode;
 use quickfiles_core::devices::Device;
-use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
+use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
@@ -95,6 +95,15 @@ pub async fn inspect_item(path: PathBuf, cx: &AsyncApp) -> InspectItemResult {
         Ok(Response::InspectItem { result, .. }) => result,
         Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string())),
         Err(e) => Err(FileOpError::Io(e.to_string())),
+    }
+}
+
+/// A small copy of the image at `path`, to preview it.
+pub async fn thumbnail(path: PathBuf, cx: &AsyncApp) -> Result<Thumbnail, ThumbnailError> {
+    match request(|id| Request::Thumbnail { id, path }, cx).await {
+        Ok(Response::Thumbnail { result, .. }) => result,
+        Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string()).into()),
+        Err(e) => Err(FileOpError::Io(e.to_string()).into()),
     }
 }
 
@@ -222,7 +231,7 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
 
 fn answer(response: Response, cx: &mut App) {
     let id = match &response {
-        Response::ListDir { id, .. } | Response::ListDevices { id, .. } | Response::FileOp { id, .. } | Response::InspectItem { id, .. } => *id,
+        Response::ListDir { id, .. } | Response::ListDevices { id, .. } | Response::FileOp { id, .. } | Response::InspectItem { id, .. } | Response::Thumbnail { id, .. } => *id,
     };
     // Nobody waits anymore when the task that asked was dropped
     if let Some(sender) = cx.global_mut::<Daemon>().pending.remove(&id) {
