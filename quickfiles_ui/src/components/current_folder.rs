@@ -9,6 +9,7 @@ use crate::daemon;
 use crate::components::item_list::{NameEditing, item_list, new_row_index, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
+use crate::features::execute::run_command;
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
@@ -927,28 +928,4 @@ fn open_path(path: &Path, with: Option<String>) {
     if let Err(e) = result {
         eprintln!("Could not open {}: {}", path.display(), e);
     }
-}
-
-/// Splits `command` on whitespace before replacing the placeholders, so paths
-/// with spaces stay one argument.
-fn run_command(command: &str, folder: &Path, file: Option<&Path>) -> std::io::Result<()> {
-    let folder = folder.to_string_lossy();
-    let file = file.map(|file| file.to_string_lossy());
-    let mut args = Vec::new();
-    for word in command.split_whitespace() {
-        if word.contains("${file}") && file.is_none() {
-            return Err(std::io::Error::other("no current item for ${file}"));
-        }
-        let word = word.replace("${folder}", &folder);
-        args.push(match &file {
-            Some(file) => word.replace("${file}", file),
-            None => word,
-        });
-    }
-    let Some((program, args)) = args.split_first() else {
-        return Err(std::io::Error::other("empty command"));
-    };
-    let mut child = std::process::Command::new(program).args(args).current_dir(folder.as_ref()).spawn()?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
 }

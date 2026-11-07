@@ -16,3 +16,4 @@ pub fn init(cx: &mut gpui::App) {
     hidden_files::init(cx);
     columns::init(cx);
 }
+pub mod execute;
