@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use gpui::{App, Div, ElementId, Entity, InteractiveElement, Interactivity, IntoElement, MouseButton, RenderOnce, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px};
+use gpui::{App, Div, ElementId, Entity, ExternalPaths, FileDragPaths, InteractiveElement, Interactivity, IntoElement, MouseButton, RenderOnce, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px};
 use uuid::Uuid;
 use crate::{colors, components::EventHandler, structs::TabData};
 
@@ -29,6 +29,8 @@ impl InteractiveElement for TabList {
 }
 
 impl TabList {
+    /// Also called when dragged items pass over the tab, so that they can be
+    /// dropped in its folder.
     pub fn on_tab_clicked(mut self, handler: impl Fn(TabClickedEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_tab_clicked = Some(Arc::new(handler));
         self
@@ -69,6 +71,7 @@ impl RenderOnce for TabList {
                         tabs.into_iter().map(|(tab_name, tab_id)| {
                             let is_curtab = tab_id.eq(&self.cur_tab_id);
                             let action = self.on_tab_clicked.clone();
+                            let drag_action = self.on_tab_clicked.clone();
 
                             div()
                                 .border_color(colors::BORDER_COLOR)
@@ -87,7 +90,9 @@ impl RenderOnce for TabList {
                                 )
                                 .when(
                                     !is_curtab,
-                                    |d| d.cursor_pointer()
+                                    |d| d.map(|d| activate_on_drag_over::<FileDragPaths>(d, tab_id, drag_action.clone()))
+                                        .map(|d| activate_on_drag_over::<ExternalPaths>(d, tab_id, drag_action))
+                                        .cursor_pointer()
                                         .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
                                         .on_mouse_down(
                                             MouseButton::Left, 
@@ -108,6 +113,14 @@ impl RenderOnce for TabList {
     }
 }
 
+
+fn activate_on_drag_over<T: 'static>(tab: Div, id: Uuid, handler: Option<EventHandler<TabClickedEvent>>) -> Div {
+    tab.on_drag_move::<T>(move |evt, win, app| {
+        if let Some(handler) = &handler && evt.bounds.contains(&evt.event.position) {
+            handler(TabClickedEvent { id }, win, app);
+        }
+    })
+}
 
 pub fn tab_list(id: impl Into<ElementId>, cur_tab_id: Uuid, tabs: Vec<Entity<TabData>>) -> TabList {
     TabList {

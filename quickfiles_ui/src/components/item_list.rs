@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, ElementId, SharedString, Entity, Hsla, IntoElement, Pixels, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
+use gpui::{App, ElementId, ExternalDragPayload, ExternalPaths, FileDragPaths, SharedString, Entity, Hsla, IntoElement, Pixels, Point, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use quickfiles_core::files::{ItemType, QuickItem};
-use crate::components::{EventHandler, TextInput};
+use crate::components::{EventHandler, TextInput, drag_preview};
 use crate::components::item::{Item, item};
 use crate::colors;
 use crate::features::files::{format_date, format_size};
@@ -17,6 +17,18 @@ pub struct ItemClickedEvent {
     pub item: QuickItem,
     pub index: usize
 }
+
+/// Items dropped on the row of a folder, to be put inside it.
+#[derive(Clone, Debug)]
+pub struct FolderDropEvent {
+    pub paths: Vec<PathBuf>,
+    pub folder: PathBuf,
+}
+
+/// How close to the top or bottom of a list a drag scrolls it.
+const DRAG_SCROLL_EDGE: Pixels = px(50.0);
+/// How far a drag scrolls a list each time, at its very edge.
+const DRAG_SCROLL_MAX_STEP: Pixels = px(20.0);
 
 /// A row whose name is being written.
 #[derive(Clone)]
@@ -42,7 +54,10 @@ pub struct ItemList {
     /// Outlines what it matches in the names
     highlight: Option<Matcher>,
     scroll_handle: Option<UniformListScrollHandle>,
-    on_item_clicked: Option<EventHandler<ItemClickedEvent>>
+    on_item_clicked: Option<EventHandler<ItemClickedEvent>>,
+    on_drop_into_folder: Option<EventHandler<FolderDropEvent>>,
+    on_drag_started: Option<EventHandler<usize>>,
+    on_drag_hover: Option<EventHandler<Option<PathBuf>>>,
 }
 
 impl ItemList {
@@ -94,6 +109,26 @@ impl ItemList {
         self.on_item_clicked = Some(Arc::new(handler));
         self
     }
+
+    /// Called with the index of the item a drag starts from.
+    pub fn on_drag_started(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drag_started = Some(Arc::new(handler));
+        self
+    }
+
+    /// Called while a drag moves over a row, with the path of the folder it
+    /// shows, or `None` for a file.
+    pub fn on_drag_hover(mut self, handler: impl Fn(Option<PathBuf>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drag_hover = Some(Arc::new(handler));
+        self
+    }
+
+    /// Lets the rows of folders receive dragged items. A folder can't
+    /// receive itself.
+    pub fn on_drop_into_folder(mut self, handler: impl Fn(FolderDropEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drop_into_folder = Some(Arc::new(handler));
+        self
+    }
 }
 
 
@@ -104,6 +139,9 @@ impl RenderOnce for ItemList {
         let items = Arc::new(items);
         let current = self.current;
         let on_click = self.on_item_clicked;
+        let on_drop_into_folder = self.on_drop_into_folder;
+        let on_drag_started = self.on_drag_started;
+        let on_drag_hover = self.on_drag_hover;
         let scroll_handle = self.scroll_handle;
         let selection = self.selection;
         let clipboard = self.clipboard;
@@ -118,6 +156,9 @@ impl RenderOnce for ItemList {
         // Relative numbers need a current row to count from
         let number_origin = current.filter(|_| self.relative_numbers);
         let digits = item_count.to_string().len();
+        let dragged_selection = FileDragPaths::new(
+            items.iter().filter(|item| selection.contains(&item.path)).map(|item| (item.path.clone(), item.is_dir()))
+        );
 
         uniform_list(
             self.id,
@@ -134,6 +175,9 @@ impl RenderOnce for ItemList {
                     };
                     let entry = items[idx].clone();
                     let action = on_click.clone();
+                    let folder_drop = on_drop_into_folder.clone().filter(|_| entry.is_dir());
+                    let drag_started = on_drag_started.clone();
+                    let hovered_folder = entry.is_dir().then(|| entry.path.clone());
                     let item_clone = entry.clone();
 
                     // The selection shows over the clipboard, when an item is in both
@@ -147,6 +191,12 @@ impl RenderOnce for ItemList {
                         }
                     };
                     let is_current = Some(idx) == current;
+                    // Dragging a selected item drags the whole selection
+                    let dragged = if selection.contains(&item_clone.path) {
+                        dragged_selection.clone()
+                    } else {
+                        FileDragPaths::new([(item_clone.path.clone(), item_clone.is_dir())])
+                    };
 
                     let name_input = renaming.as_ref()
                         .filter(|(path, _)| *path == item_clone.path)
@@ -168,8 +218,17 @@ impl RenderOnce for ItemList {
                             let number = if idx == origin { idx + 1 } else { idx.abs_diff(origin) };
                             i.line_number(number, digits)
                         })
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
+                        .when_some(on_drag_hover.clone(), |i, handler| report_drag_hover(i, hovered_folder, handler))
+                        .when_some(folder_drop, |i, handler| receive_into_folder(i, item_clone.path.clone(), handler))
+                        .on_drag(dragged, move |paths, _, window, cx| {
+                            if let Some(handler) = &drag_started {
+                                handler(idx, window, cx);
+                            }
+                            cx.new(|_| drag_preview(paths))
+                        })
+                        .external_drag_payload(|paths: &FileDragPaths, _, _| Some(ExternalDragPayload::Files(paths.clone())))
+                        // On release, so that pressing on a folder to drag it doesn't open it
+                        .on_click(
                             move |_, win, app| {
                                 if let Some(handler) = &action {
                                     handler(
@@ -187,6 +246,40 @@ impl RenderOnce for ItemList {
         .flex_basis(gpui::px(0.0))
         .flex_grow(1.0)
     }
+}
+
+fn report_drag_hover(row: Item, folder: Option<PathBuf>, handler: EventHandler<Option<PathBuf>>) -> Item {
+    let external_folder = folder.clone();
+    let external_handler = handler.clone();
+    row.on_drag_move::<FileDragPaths>(move |evt, window, cx| {
+        if evt.bounds.contains(&evt.event.position) {
+            handler(folder.clone(), window, cx);
+        }
+    })
+    .on_drag_move::<ExternalPaths>(move |evt, window, cx| {
+        if evt.bounds.contains(&evt.event.position) {
+            external_handler(external_folder.clone(), window, cx);
+        }
+    })
+}
+
+fn receive_into_folder(row: Item, folder: PathBuf, handler: EventHandler<FolderDropEvent>) -> Item {
+    let (can_drop_folder, internal_folder, external_folder) = (folder.clone(), folder.clone(), folder);
+    let external_handler = handler.clone();
+    row.drag_over::<FileDragPaths>(|style, _, _, _| style.border_color(colors::CURSOR))
+        .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(colors::CURSOR))
+        .can_drop(move |value, _, _| match value.downcast_ref::<FileDragPaths>() {
+            Some(paths) => paths.entries().iter().all(|(path, _)| *path != can_drop_folder),
+            None => value.is::<ExternalPaths>(),
+        })
+        .on_drop(move |paths: &FileDragPaths, window, cx| handler(FolderDropEvent {
+            paths: paths.entries().iter().map(|(path, _)| path.clone()).collect(),
+            folder: internal_folder.clone(),
+        }, window, cx))
+        .on_drop(move |paths: &ExternalPaths, window, cx| external_handler(FolderDropEvent {
+            paths: paths.paths().to_vec(),
+            folder: external_folder.clone(),
+        }, window, cx))
 }
 
 /// Where the row of a new item goes: under the current one, or first.
@@ -236,6 +329,33 @@ pub fn scroll_by_rows(handle: &UniformListScrollHandle, rows: isize, item_count:
     set_scroll_offset(handle, (offset - row_height * rows as f32).min(px(0.0)));
 }
 
+/// How much a drag at `position` scrolls a list tracked by `handle` each time:
+/// faster closer to its top or bottom edge, upward when negative, zero away
+/// from the edges and outside the list.
+pub fn drag_scroll_step(handle: &UniformListScrollHandle, position: Point<Pixels>) -> Pixels {
+    let bounds = handle.0.borrow().base_handle.bounds();
+    if !bounds.contains(&position) {
+        return px(0.0);
+    }
+    let from_top = position.y - bounds.top();
+    let from_bottom = bounds.bottom() - position.y;
+    if from_top < DRAG_SCROLL_EDGE {
+        -DRAG_SCROLL_MAX_STEP * (1.0 - from_top / DRAG_SCROLL_EDGE)
+    } else if from_bottom < DRAG_SCROLL_EDGE {
+        DRAG_SCROLL_MAX_STEP * (1.0 - from_bottom / DRAG_SCROLL_EDGE)
+    } else {
+        px(0.0)
+    }
+}
+
+/// Scrolls a list tracked by `handle` by `step` (down when positive), within its content.
+pub fn scroll_by(handle: &UniformListScrollHandle, step: Pixels) {
+    let base_handle = handle.0.borrow().base_handle.clone();
+    // Scrolling down makes the offset more negative
+    let offset = (base_handle.offset().y - step).clamp(-base_handle.max_offset().y, px(0.0));
+    set_scroll_offset(handle, offset);
+}
+
 fn row_height(handle: &UniformListScrollHandle, item_count: usize) -> Option<Pixels> {
     let content_height = handle.0.borrow().last_item_size?.contents.height;
     (item_count > 0).then(|| content_height / item_count as f32)
@@ -255,5 +375,8 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         highlight: None,
         scroll_handle: None,
         on_item_clicked: None,
+        on_drop_into_folder: None,
+        on_drag_started: None,
+        on_drag_hover: None,
     }
 }

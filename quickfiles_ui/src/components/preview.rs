@@ -1,6 +1,7 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use gpui::{App, Entity, FontWeight, ObjectFit, Render, RenderImage, Subscription, Task, UniformListScrollHandle, Window, div, img, prelude::*, px};
+use gpui::{App, Entity, EventEmitter, FontWeight, ObjectFit, Render, RenderImage, Subscription, Task, UniformListScrollHandle, Window, div, img, prelude::*, px};
 use image::{Frame, RgbaImage};
 use crate::colors;
 use crate::daemon;
@@ -9,6 +10,7 @@ use crate::components::spinner;
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::{QuickItem, Thumbnail, ThumbnailError};
 use crate::features::files::sort_items;
+use crate::features::transfer::{ItemsDropped, receive_drops};
 use crate::structs::{FolderContent, FolderPanel, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent};
 
 /// How long an item must stay selected before its thumbnail is asked for,
@@ -28,6 +30,8 @@ pub struct Preview {
     // Replaced when another item is selected: dropping it cancels the request and ignores its answer
     thumbnail_task: Option<Task<()>>,
 }
+
+impl EventEmitter<ItemsDropped> for Preview {}
 
 impl Preview {
     pub fn new(tab: Entity<TabData>, cur_folder: &Entity<CurrentFolder>, cx: &mut Context<Self>) -> Self {
@@ -160,8 +164,12 @@ impl Render for Preview {
                 // Hidden items leave a loaded folder empty too
                 let is_empty = matches!(folder.content(), FolderContent::Loaded(_)) && self.items.read(cx).is_empty();
                 let selection = self.tab.read(cx).selection().clone();
+                let destination = folder.path().to_path_buf();
 
-                panel.when(is_loading, |el| el.child(spinner("preview_loading")))
+                receive_drops(panel, cx.listener(move |_, paths: &[PathBuf], window, cx| {
+                    cx.emit(ItemsDropped::new(paths.to_vec(), destination.clone(), window));
+                }))
+                .when(is_loading, |el| el.child(spinner("preview_loading")))
                 .when(is_empty, |el| el.child(
                     div().font_weight(FontWeight::BOLD).child("Empty")
                 ))

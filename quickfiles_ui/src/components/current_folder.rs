@@ -1,15 +1,17 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use gpui::{Action, App, AsyncApp, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
+use std::time::Duration;
+use gpui::{Action, App, AsyncApp, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::SortKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::colors;
 use crate::daemon;
-use crate::components::item_list::{NameEditing, item_list, new_row_index, scroll_by_rows, set_scroll_offset, visible_rows};
+use crate::components::item_list::{NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
 use crate::features::execute::run_command;
+use crate::features::transfer::{ItemsDropped, receive_drops, transfer_into};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::input::counted_actions;
@@ -73,6 +75,8 @@ counted_actions!(
 );
 
 pub const KEY_CONTEXT: &str = "CurrentFolder";
+const DRAG_SCROLL_INTERVAL: Duration = Duration::from_millis(16);
+const DRAG_HOVER_DELAY: Duration = Duration::from_millis(300);
 
 /// Emitted when the selected item may have changed.
 pub struct SelectedItemChanged(pub Option<QuickItem>);
@@ -91,11 +95,16 @@ pub struct CurrentFolder {
     /// Only the items whose name it matches are shown
     filter: SearchQuery,
     editing: Option<NameEditing>,
+    /// Scrolls the list while a drag stays near its top or bottom edge
+    drag_scroll: Option<Task<()>>,
+    /// The folder a drag rests on, which becomes the current item after a delay
+    drag_hover: Option<(PathBuf, Task<()>)>,
     /// Exposed focus handle to allow the app root to focus the current folder
     pub focus_handle: FocusHandle
 }
 
 impl EventEmitter<SelectedItemChanged> for CurrentFolder {}
+impl EventEmitter<ItemsDropped> for CurrentFolder {}
 
 impl CurrentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
@@ -122,6 +131,8 @@ impl CurrentFolder {
             search: None,
             filter: SearchQuery::default(),
             editing: None,
+            drag_scroll: None,
+            drag_hover: None,
             focus_handle: cx.focus_handle()
         };
         view.on_path_changed(path, cx);
@@ -254,17 +265,25 @@ impl CurrentFolder {
     }
 
     fn select_index(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if self.make_current(idx, cx) {
+            self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Makes the item at `idx` the current one without scrolling to it;
+    /// false when it can't be.
+    fn make_current(&mut self, idx: usize, cx: &mut Context<Self>) -> bool {
         if !self.shows_tab_folder(cx) {
-            return;
+            return false;
         }
         let Some(name) = self.items.read(cx).get(idx).map(|item| item.file_name().into_owned()) else {
-            return;
+            return false;
         };
         self.current = Some(idx);
-        self.scroll_handle.scroll_to_item(idx, ScrollStrategy::Nearest);
         self.tab.update(cx, |tab, cx| tab.select(Some(name), cx));
         self.emit_selected_item(cx);
         cx.notify();
+        true
     }
 
     fn emit_selected_item(&mut self, cx: &mut Context<Self>) {
@@ -472,28 +491,65 @@ impl CurrentFolder {
                 }
             });
         }
-
-        // A root has no name: it can't be pasted inside another folder
-        let moves: Vec<(PathBuf, PathBuf)> = to_paste.into_iter()
-            .filter_map(|from| Some((destination.join(from.file_name()?), from)))
-            .collect();
         let folder = self.folder.folder().map(|folder| folder.downgrade());
         cx.spawn(async move |_, cx| {
-            for (to, from) in moves {
-                let result = match operation {
-                    ClipboardOperation::Cut => daemon::move_item(from.clone(), to, false, cx).await,
-                    ClipboardOperation::Copy => daemon::copy(from.clone(), to, false, cx).await,
-                };
-                match result {
-                    Ok(()) if operation == ClipboardOperation::Cut => {
-                        cx.update(|cx| cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx)));
-                    }
-                    Ok(()) => {}
-                    Err(e) => eprintln!("Could not paste {}: {e}", from.display()),
-                }
-            }
+            transfer_into(destination, to_paste, operation, cx).await;
             reload(folder, cx).await;
         }).detach();
+    }
+
+    /// Makes the folder under a drag the current item once the drag rests on
+    /// it for a moment. While the list scrolls, the rows move under the
+    /// cursor, so none is opened.
+    fn on_drag_hover(&mut self, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        // Rows cut by the list's edges reach outside it
+        let in_list = self.scroll_handle.0.borrow().base_handle.bounds().contains(&window.mouse_position());
+        let folder = folder.filter(|folder| in_list && self.selected_item(cx).is_none_or(|item| item.path != *folder));
+        let Some(folder) = folder else {
+            self.drag_hover = None;
+            return;
+        };
+        if self.drag_hover.as_ref().is_some_and(|(pending, _)| *pending == folder) {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DRAG_HOVER_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some((folder, _)) = this.drag_hover.take() else { return };
+                if !cx.has_active_drag() || this.drag_scroll.is_some() {
+                    return;
+                }
+                if let Some(idx) = this.items.read(cx).iter().position(|item| item.path == folder) {
+                    this.make_current(idx, cx);
+                }
+            });
+        });
+        self.drag_hover = Some((folder, task));
+    }
+
+    fn on_drag_move<T>(&mut self, _: &DragMoveEvent<T>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.scroll_handle.0.borrow().base_handle.bounds().contains(&window.mouse_position()) {
+            self.drag_hover = None;
+        }
+        if self.drag_scroll.is_some() || drag_scroll_step(&self.scroll_handle, window.mouse_position()) == px(0.0) {
+            return;
+        }
+        self.drag_scroll = Some(cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(DRAG_SCROLL_INTERVAL).await;
+            let scrolling = this.update_in(cx, |this, window, cx| {
+                let step = drag_scroll_step(&this.scroll_handle, window.mouse_position());
+                if !cx.has_active_drag() || step == px(0.0) {
+                    this.drag_scroll = None;
+                    return false;
+                }
+                scroll_by(&this.scroll_handle, step);
+                cx.notify();
+                true
+            });
+            if !matches!(scrolling, Ok(true)) {
+                return;
+            }
+        }));
     }
 
     /// The selected items or, when none is selected, the current one.
@@ -853,6 +909,12 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::open_search))
             .on_action(cx.listener(Self::rename))
             .on_action(cx.listener(Self::create))
+            .on_drag_move(cx.listener(Self::on_drag_move::<FileDragPaths>))
+            .on_drag_move(cx.listener(Self::on_drag_move::<ExternalPaths>))
+            .map(|el| receive_drops(el, cx.listener(|this, paths: &[PathBuf], window, cx| {
+                let destination = this.tab.read(cx).path();
+                cx.emit(ItemsDropped::new(paths.to_vec(), destination, window));
+            })))
             .flex()
             .flex_col()
             .flex_grow(2.0)
@@ -882,6 +944,18 @@ impl Render for CurrentFolder {
                     .editing(self.editing.clone())
                     .highlight(highlight)
                     .track_scroll(&self.scroll_handle)
+                    .on_drag_started({
+                        let view = view.clone();
+                        move |index, _, cx| view.update(cx, |this, cx| this.select_index(index, cx))
+                    })
+                    .on_drag_hover({
+                        let view = view.clone();
+                        move |folder, window, cx| view.update(cx, |this, cx| this.on_drag_hover(folder, window, cx))
+                    })
+                    .on_drop_into_folder({
+                        let view = view.clone();
+                        move |evt, window, cx| view.update(cx, |_, cx| cx.emit(ItemsDropped::new(evt.paths, evt.folder, window)))
+                    })
                     .on_item_clicked(
                         move |evt, _, cx| {
                             if evt.item.is_dir() {

@@ -1,9 +1,10 @@
-use std::path::Path;
-use gpui::{Entity, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
+use std::path::{Path, PathBuf};
+use gpui::{Entity, EventEmitter, Render, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div, prelude::*};
 use crate::components::item_list::{item_list, set_scroll_offset};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{FolderContent, FolderEvent, FolderPanel, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent};
 use crate::features::files::sort_items;
+use crate::features::transfer::{ItemsDropped, receive_drops};
 
 pub struct ParentFolder {
     // A root has no parent: the panel stays empty
@@ -14,6 +15,8 @@ pub struct ParentFolder {
     tab_sub: Subscription,
     scroll_handle: UniformListScrollHandle,
 }
+
+impl EventEmitter<ItemsDropped> for ParentFolder {}
 
 impl ParentFolder {
     pub fn new(tab: Entity<TabData>, cx: &mut Context<Self>) -> Self {
@@ -112,11 +115,15 @@ impl Render for ParentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selection = self.tab.read(cx).selection().clone();
         let tab = self.tab.clone();
+        let destination = self.parent.folder().map(|folder| folder.read(cx).path().to_path_buf());
 
         div()
             .flex()
             .flex_col()
             .flex_grow_1()
+            .when_some(destination, |el, destination| receive_drops(el, cx.listener(move |_, paths: &[PathBuf], window, cx| {
+                cx.emit(ItemsDropped::new(paths.to_vec(), destination.clone(), window));
+            })))
             .child(
                 item_list("parent_files", self.items.clone())
                     .current(self.current)

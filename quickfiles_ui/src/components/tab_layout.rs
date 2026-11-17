@@ -1,4 +1,6 @@
 use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
+use crate::features::transfer::{ItemsDropped, transfer_into};
+use crate::structs::{FolderPanel, reload_folder};
 
 use crate::components::current_folder::CurrentFolder;
 use crate::components::preview::Preview;
@@ -24,11 +26,26 @@ impl TabLayout {
 
         let tab = cx.get_cur_tab();
         let cur_folder_view = cx.new(|cx| CurrentFolder::new(tab.clone(), cx));
-        TabLayout {
-            preview_view: cx.new(|cx| Preview::new(tab.clone(), &cur_folder_view, cx)),
-            parent_folder_view: cx.new(|cx| ParentFolder::new(tab, cx)),
-            cur_folder_view,
-        }
+        let preview_view = cx.new(|cx| Preview::new(tab.clone(), &cur_folder_view, cx));
+        let parent_folder_view = cx.new(|cx| ParentFolder::new(tab, cx));
+        cx.subscribe(&cur_folder_view, Self::on_items_dropped).detach();
+        cx.subscribe(&preview_view, Self::on_items_dropped).detach();
+        cx.subscribe(&parent_folder_view, Self::on_items_dropped).detach();
+        TabLayout { cur_folder_view, parent_folder_view, preview_view }
+    }
+
+    /// Puts the items in their destination, then reads the folders of all the
+    /// panels again: the items may have left one of them and entered another.
+    fn on_items_dropped<V>(&mut self, _: Entity<V>, evt: &ItemsDropped, cx: &mut Context<Self>) {
+        let (paths, destination, operation) = (evt.paths.clone(), evt.destination.clone(), evt.operation);
+        cx.spawn(async move |this, cx| {
+            transfer_into(destination, paths, operation, cx).await;
+            let _ = this.update(cx, |this, cx| {
+                reload_panel(&this.cur_folder_view, cx);
+                reload_panel(&this.parent_folder_view, cx);
+                reload_panel(&this.preview_view, cx);
+            });
+        }).detach();
     }
 
     pub fn cur_folder_view(&self) -> &Entity<CurrentFolder> {
@@ -42,6 +59,14 @@ impl TabLayout {
         self.preview_view.update(cx, |view, cx| view.set_tab(tab, cx));
         cx.notify();
     }
+}
+
+fn reload_panel<P: FolderPanel>(panel: &Entity<P>, cx: &mut App) {
+    panel.update(cx, |panel, cx| {
+        if let Some(folder) = panel.shown_folder().folder() {
+            reload_folder(folder, cx).detach();
+        }
+    });
 }
 
 impl Focusable for TabLayout {
