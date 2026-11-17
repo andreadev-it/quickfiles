@@ -15,6 +15,10 @@ impl Sidebar {
             devices_panel: cx.new(DevicesPanel::new),
         }
     }
+
+    pub fn markers_panel(&self) -> &Entity<MarkersPanel> {
+        &self.markers_panel
+    }
 }
 
 impl Render for Sidebar {

@@ -1,5 +1,5 @@
-use gpui::{App, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
-use crate::features::transfer::{ItemsDropped, transfer_into};
+use gpui::{App, Entity, EventEmitter, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, prelude::*};
+use crate::features::transfer::ItemsDropped;
 use crate::structs::{FolderPanel, reload_folder};
 
 use crate::components::current_folder::CurrentFolder;
@@ -13,6 +13,8 @@ pub struct TabLayout {
     parent_folder_view: Entity<ParentFolder>,
     preview_view: Entity<Preview>,
 }
+
+impl EventEmitter<ItemsDropped> for TabLayout {}
 
 impl TabLayout {
     /// Shows the current tab, following it when it changes: the panels show
@@ -28,24 +30,21 @@ impl TabLayout {
         let cur_folder_view = cx.new(|cx| CurrentFolder::new(tab.clone(), cx));
         let preview_view = cx.new(|cx| Preview::new(tab.clone(), &cur_folder_view, cx));
         let parent_folder_view = cx.new(|cx| ParentFolder::new(tab, cx));
-        cx.subscribe(&cur_folder_view, Self::on_items_dropped).detach();
-        cx.subscribe(&preview_view, Self::on_items_dropped).detach();
-        cx.subscribe(&parent_folder_view, Self::on_items_dropped).detach();
+        cx.subscribe(&cur_folder_view, Self::forward_drop).detach();
+        cx.subscribe(&preview_view, Self::forward_drop).detach();
+        cx.subscribe(&parent_folder_view, Self::forward_drop).detach();
         TabLayout { cur_folder_view, parent_folder_view, preview_view }
     }
 
-    /// Puts the items in their destination, then reads the folders of all the
-    /// panels again: the items may have left one of them and entered another.
-    fn on_items_dropped<V>(&mut self, _: Entity<V>, evt: &ItemsDropped, cx: &mut Context<Self>) {
-        let (paths, destination, operation) = (evt.paths.clone(), evt.destination.clone(), evt.operation);
-        cx.spawn(async move |this, cx| {
-            transfer_into(destination, paths, operation, cx).await;
-            let _ = this.update(cx, |this, cx| {
-                reload_panel(&this.cur_folder_view, cx);
-                reload_panel(&this.parent_folder_view, cx);
-                reload_panel(&this.preview_view, cx);
-            });
-        }).detach();
+    fn forward_drop<V>(&mut self, _: Entity<V>, evt: &ItemsDropped, cx: &mut Context<Self>) {
+        cx.emit(evt.clone());
+    }
+
+    /// Reads the folders of all the panels again.
+    pub fn reload_panels(&self, cx: &mut App) {
+        reload_panel(&self.cur_folder_view, cx);
+        reload_panel(&self.parent_folder_view, cx);
+        reload_panel(&self.preview_view, cx);
     }
 
     pub fn cur_folder_view(&self) -> &Entity<CurrentFolder> {

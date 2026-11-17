@@ -1,6 +1,7 @@
 use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
 use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension}};
 use crate::features::tabs::TabExtension;
+use crate::features::transfer::{ItemsDropped, transfer_into};
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -32,11 +33,28 @@ impl AppRoot {
 
         let tablayout_view = cx.new(TabLayout::new);
         let cur_folder_view = tablayout_view.read(cx).cur_folder_view().clone();
+        let sidebar_view = cx.new(Sidebar::new);
+        let markers_panel = sidebar_view.read(cx).markers_panel().clone();
+        cx.subscribe(&markers_panel, Self::on_items_dropped).detach();
+        cx.subscribe(&tablayout_view, Self::on_items_dropped).detach();
         Self {
-            sidebar_view: cx.new(Sidebar::new),
+            sidebar_view,
             statusbar_view: cx.new(|cx| StatusBar::new(cur_folder_view, cx)),
             tablayout_view,
         }
+    }
+}
+
+impl AppRoot {
+    /// Puts the items in their destination, then reads the folders of the
+    /// tab's panels again: the items may have left one of them and entered another.
+    fn on_items_dropped<V>(&mut self, _: Entity<V>, evt: &ItemsDropped, cx: &mut Context<Self>) {
+        let ItemsDropped { paths, destination, operation } = evt.clone();
+        let tablayout = self.tablayout_view.downgrade();
+        cx.spawn(async move |_, cx| {
+            transfer_into(destination, paths, operation, cx).await;
+            let _ = tablayout.update(cx, |tablayout, cx| tablayout.reload_panels(cx));
+        }).detach();
     }
 }
 

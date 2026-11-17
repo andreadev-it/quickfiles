@@ -6,6 +6,7 @@ use crate::daemon;
 use crate::structs::{ClipboardOperation, StateExtension};
 
 /// Items dropped in a panel, to be put into `destination`.
+#[derive(Clone)]
 pub struct ItemsDropped {
     pub paths: Vec<PathBuf>,
     pub destination: PathBuf,

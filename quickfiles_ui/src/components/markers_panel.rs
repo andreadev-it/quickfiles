@@ -1,9 +1,11 @@
-use gpui::{Entity, InteractiveElement, MouseButton, ParentElement, Render, Styled, div};
+use std::path::PathBuf;
+use gpui::{Entity, EventEmitter, InteractiveElement, MouseButton, ParentElement, Render, Styled, div, prelude::FluentBuilder};
 
 use quickfiles_core::config::Config;
 use crate::colors;
 use crate::components::{KeyHint, SidebarSection, icon, icon_exists};
 use crate::features::markers::navigate_to_marker;
+use crate::features::transfer::{ItemsDropped, receive_drops};
 use crate::input::{self, InputState, Operator};
 use crate::structs::{DEFAULT_MARKER_ICON, Markers, StateExtension};
 
@@ -12,6 +14,8 @@ pub struct MarkersPanel {
     input_state: Entity<InputState>,
     config: Entity<Config>,
 }
+
+impl EventEmitter<ItemsDropped> for MarkersPanel {}
 
 impl MarkersPanel {
     pub fn new(cx: &mut gpui::Context<Self>) -> Self {
@@ -35,6 +39,7 @@ impl Render for MarkersPanel {
         let rows = self.markers.read(cx).iter().map(|marker| {
             let letter = marker.letter;
             let path = &marker.path;
+            let destination = path.clone();
             let icon_name = if icon_exists(&marker.icon) { marker.icon.as_str() } else { DEFAULT_MARKER_ICON };
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
@@ -59,6 +64,9 @@ impl Render for MarkersPanel {
                         .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
                 )
                 .child(KeyHint::new(letter.to_string(), show_hints))
+                .map(|row| receive_drops(row, cx.listener(move |_, paths: &[PathBuf], window, cx| {
+                    cx.emit(ItemsDropped::new(paths.to_vec(), destination.clone(), window));
+                })))
         }).collect::<Vec<_>>();
 
         SidebarSection::new("Markers").children(rows)
