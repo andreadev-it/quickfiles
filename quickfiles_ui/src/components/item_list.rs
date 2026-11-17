@@ -220,11 +220,11 @@ impl RenderOnce for ItemList {
                         })
                         .when_some(on_drag_hover.clone(), |i, handler| report_drag_hover(i, hovered_folder, handler))
                         .when_some(folder_drop, |i, handler| receive_into_folder(i, item_clone.path.clone(), handler))
-                        .on_drag(dragged, move |paths, _, window, cx| {
+                        .on_drag(dragged, move |paths, cursor_offset, window, cx| {
                             if let Some(handler) = &drag_started {
                                 handler(idx, window, cx);
                             }
-                            cx.new(|_| drag_preview(paths))
+                            cx.new(|_| drag_preview(paths, cursor_offset))
                         })
                         .external_drag_payload(|paths: &FileDragPaths, _, _| Some(ExternalDragPayload::Files(paths.clone())))
                         // On release, so that pressing on a folder to drag it doesn't open it
