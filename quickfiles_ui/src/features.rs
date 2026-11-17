@@ -15,6 +15,7 @@ pub fn init(cx: &mut gpui::App) {
     relative_numbers::init(cx);
     hidden_files::init(cx);
     columns::init(cx);
+    toasts::init(cx);
 }
 pub mod execute;
 pub mod transfer;

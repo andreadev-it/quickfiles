@@ -41,7 +41,7 @@ pub use icon::{Icon, icon, icon_exists};
 pub use progress_bar::ProgressBar;
 pub use spinner::{Spinner, spinner};
 pub use drag_preview::{DragPreview, drag_preview};
-pub use toast_list::{ToastList, toast_list};
+pub use toast_list::{TOAST_SLIDE_DURATION, ToastList, toast_list};
 pub use search::{ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

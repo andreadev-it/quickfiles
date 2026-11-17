@@ -97,7 +97,7 @@ impl Render for AppRoot {
                             .child(self.tablayout_view.clone())
                             .child(
                                 toast_list(state.toasts.read(cx).shown().to_vec())
-                                    .on_toast_clicked(|id, _, cx| cx.dismiss_toast(id))
+                                    .on_toast_dismissed(|id, _, cx| cx.dismiss_toast(id))
                             )
                     )
             )

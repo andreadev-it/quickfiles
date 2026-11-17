@@ -4,7 +4,7 @@ use gpui::{App, AsyncApp, ExternalPaths, FileDragPaths, InteractiveElement, Styl
 use crate::colors;
 use crate::daemon;
 use crate::features::toasts::ToastExtension;
-use crate::structs::{ClipboardOperation, StateExtension};
+use crate::structs::{ClipboardOperation, StateExtension, Toast};
 
 /// Items dropped in a panel, to be put into `destination`.
 #[derive(Clone)]
@@ -63,17 +63,17 @@ pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation:
             }
         }
     }
-    cx.update(|cx| report_failures(&failures, total, &destination, cx));
+    report_failures(&failures, total, &destination, cx);
 }
 
 /// How many failed items a toast names, before "and N more".
 const LISTED_FAILURES: usize = 3;
 
-fn report_failures(failures: &[(String, String)], total: usize, destination: &Path, cx: &mut App) {
+fn report_failures(failures: &[(String, String)], total: usize, destination: &Path, cx: &mut AsyncApp) {
     let folder = display_name(destination);
     match failures {
         [] => {}
-        [(name, error)] => cx.toast_error(format!("Could not put {name} in {folder}"), Some(error.clone().into())),
+        [(name, error)] => cx.toast(Toast::error(format!("Could not put {name} in {folder}")).details(error.clone())),
         _ => {
             let mut lines: Vec<String> = failures.iter()
                 .take(LISTED_FAILURES)
@@ -83,7 +83,7 @@ fn report_failures(failures: &[(String, String)], total: usize, destination: &Pa
                 lines.push(format!("and {} more", failures.len() - LISTED_FAILURES));
             }
             let message = format!("Could not put {} of {total} items in {folder}", failures.len());
-            cx.toast_error(message, Some(lines.join("\n").into()));
+            cx.toast(Toast::error(message).details(lines.join("\n")));
         }
     }
 }

@@ -9,11 +9,12 @@ use crate::colors;
 use crate::daemon;
 use crate::components::item_list::{NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
-use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, reload_folder};
+use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, Toast, reload_folder};
 use crate::features::execute::run_command;
 use crate::features::transfer::{ItemsDropped, receive_drops, transfer_into};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
+use crate::features::toasts::ToastExtension;
 use crate::input::counted_actions;
 use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
@@ -757,6 +758,7 @@ impl CurrentFolder {
         cx.spawn(async move |_, cx| {
             if let Err(e) = daemon::create_path(folder_path.clone(), fragments.clone(), is_dir, cx).await {
                 log::error!("Could not create {text}: {e}");
+                cx.toast(Toast::error(format!("Could not create {text}")).details(e.to_string()));
                 return;
             }
             // path_fragments never gives an empty list
