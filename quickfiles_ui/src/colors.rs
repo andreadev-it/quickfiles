@@ -56,6 +56,10 @@ pub const BORDER_COLOR: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 0.3, a: 1.0
 };
 
+pub const ERROR: Hsla = Hsla {
+    h: 0.0, s: 0.7, l: 0.6, a: 1.0
+};
+
 pub const PROGRESS: Hsla = Hsla {
     h: 0.6, s: 0.5, l: 0.5, a: 1.0
 };

@@ -18,3 +18,4 @@ pub fn init(cx: &mut gpui::App) {
 }
 pub mod execute;
 pub mod transfer;
+pub mod toasts;

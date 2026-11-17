@@ -5,7 +5,7 @@ use quickfiles_core::devices::Device;
 use gpui::{App, AppContext, BorrowAppContext, Entity, Global};
 use uuid::Uuid;
 use crate::daemon;
-use crate::structs::{Clipboard, ClipboardOperation, Markers, TabData};
+use crate::structs::{Clipboard, ClipboardOperation, Markers, TabData, Toasts};
 
 pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
@@ -22,6 +22,7 @@ pub struct AppState {
     pub clipboard: Entity<Option<Clipboard>>,
     /// The user's configuration, as loaded at startup
     pub config: Entity<Config>,
+    pub toasts: Entity<Toasts>,
 }
 
 impl Global for AppState {}
@@ -45,6 +46,7 @@ impl AppState {
             show_date: cx.new(|_| config.show_date),
             clipboard: cx.new(|_| None),
             config: cx.new(|_| config),
+            toasts: cx.new(|_| Toasts::default()),
         }
     }
     

@@ -1,8 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use gpui::{App, AsyncApp, ExternalPaths, FileDragPaths, InteractiveElement, Styled, Window};
 use crate::colors;
 use crate::daemon;
+use crate::features::toasts::ToastExtension;
 use crate::structs::{ClipboardOperation, StateExtension};
 
 /// Items dropped in a panel, to be put into `destination`.
@@ -36,13 +37,16 @@ pub fn receive_drops<E: InteractiveElement + Styled>(panel: E, on_drop: impl Fn(
 }
 
 /// Asks the daemon to move or copy `paths` into `destination`, skipping the
-/// ones already there. Moved items leave the clipboard.
+/// ones already there. Moved items leave the clipboard, and the ones that
+/// can't be put there are shown in a single toast.
 pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation: ClipboardOperation, cx: &mut AsyncApp) {
     // A root has no name: it can't be put inside another folder
     let transfers: Vec<(PathBuf, PathBuf)> = paths.into_iter()
         .filter(|from| from.parent() != Some(destination.as_path()))
         .filter_map(|from| Some((destination.join(from.file_name()?), from)))
         .collect();
+    let total = transfers.len();
+    let mut failures = Vec::new();
     for (to, from) in transfers {
         let result = match operation {
             ClipboardOperation::Cut => daemon::move_item(from.clone(), to, false, cx).await,
@@ -53,7 +57,40 @@ pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation:
                 cx.update(|cx| cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx)));
             }
             Ok(()) => {}
-            Err(e) => log::error!("Could not put {} in {}: {e}", from.display(), destination.display()),
+            Err(e) => {
+                log::error!("Could not put {} in {}: {e}", from.display(), destination.display());
+                failures.push((display_name(&from), e.to_string()));
+            }
         }
     }
+    cx.update(|cx| report_failures(&failures, total, &destination, cx));
+}
+
+/// How many failed items a toast names, before "and N more".
+const LISTED_FAILURES: usize = 3;
+
+fn report_failures(failures: &[(String, String)], total: usize, destination: &Path, cx: &mut App) {
+    let folder = display_name(destination);
+    match failures {
+        [] => {}
+        [(name, error)] => cx.toast_error(format!("Could not put {name} in {folder}"), Some(error.clone().into())),
+        _ => {
+            let mut lines: Vec<String> = failures.iter()
+                .take(LISTED_FAILURES)
+                .map(|(name, error)| format!("{name}: {error}"))
+                .collect();
+            if failures.len() > LISTED_FAILURES {
+                lines.push(format!("and {} more", failures.len() - LISTED_FAILURES));
+            }
+            let message = format!("Could not put {} of {total} items in {folder}", failures.len());
+            cx.toast_error(message, Some(lines.join("\n").into()));
+        }
+    }
+}
+
+/// The name of the item, or the whole path for a root.
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
