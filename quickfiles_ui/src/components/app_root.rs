@@ -1,6 +1,6 @@
 use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
 use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension}};
-use crate::features::toasts::ToastExtension;
+use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
 
@@ -22,8 +22,9 @@ impl AppRoot {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sidebar_visible = cx.state().sidebar_visible.clone();
         cx.observe(&sidebar_visible, |_, _, cx| cx.notify()).detach();
-        let toasts = cx.state().toasts.clone();
-        cx.observe(&toasts, |_, _, cx| cx.notify()).detach();
+        if let Some(toasts) = toasts(cx) {
+            cx.observe(&toasts, |_, _, cx| cx.notify()).detach();
+        }
         // The list of tabs is not an entity: it changes through update_global
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
         // Coming back to the window keeps an ongoing rename or search focused
@@ -96,7 +97,7 @@ impl Render for AppRoot {
                             )
                             .child(self.tablayout_view.clone())
                             .child(
-                                toast_list(state.toasts.read(cx).shown().to_vec())
+                                toast_list(toasts(cx).map(|toasts| toasts.read(cx).shown().to_vec()).unwrap_or_default())
                                     .on_toast_dismissed(|id, _, cx| cx.dismiss_toast(id))
                             )
                     )

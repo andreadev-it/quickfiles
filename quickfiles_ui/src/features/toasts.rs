@@ -1,16 +1,29 @@
+use std::path::Path;
 use std::time::Duration;
-use gpui::{App, AsyncApp, actions};
+use gpui::{App, AppContext, AsyncApp, Entity, Global, actions};
 use crate::components::TOAST_SLIDE_DURATION;
-use crate::structs::{StateExtension, Toast, ToastId, ToastKind};
+use crate::structs::{Toast, ToastId, ToastKind, Toasts};
 
 const INFO_DURATION: Duration = Duration::from_secs(3);
-/// Longer, since an error usually needs to be read in full.
+/// Longer, since warnings and errors usually need to be read in full.
 const ERROR_DURATION: Duration = Duration::from_secs(6);
 
 actions!(quickfiles, [ClearToasts]);
 
+struct GlobalToasts(Entity<Toasts>);
+
+impl Global for GlobalToasts {}
+
+/// Before the rest of the app, which may report problems while starting.
 pub fn init(cx: &mut App) {
+    let toasts = cx.new(|_| Toasts::default());
+    cx.set_global(GlobalToasts(toasts));
     cx.on_action(clear_toasts);
+}
+
+/// The toasts on screen; `None` before `init`.
+pub fn toasts(cx: &App) -> Option<Entity<Toasts>> {
+    cx.try_global::<GlobalToasts>().map(|global| global.0.clone())
 }
 
 /// Shows short messages to the user from any context. They go away by
@@ -26,9 +39,11 @@ impl ToastExtension for App {
         let duration = match toast.kind {
             _ if toast.persistent => None,
             ToastKind::Info => Some(INFO_DURATION),
-            ToastKind::Error => Some(ERROR_DURATION),
+            ToastKind::Warning | ToastKind::Error => Some(ERROR_DURATION),
         };
-        let id = self.state().toasts.clone().update(self, |toasts, cx| {
+        // Before init there is nowhere to show it, but the log has it
+        let Some(toasts) = toasts(self) else { return };
+        let id = toasts.update(self, |toasts, cx| {
             cx.notify();
             toasts.add(toast)
         });
@@ -42,7 +57,7 @@ impl ToastExtension for App {
 
     /// The toast slides out first, then leaves the list.
     fn dismiss_toast(&mut self, id: ToastId) {
-        let toasts = self.state().toasts.clone();
+        let Some(toasts) = toasts(self) else { return };
         let started = toasts.update(self, |toasts, cx| {
             cx.notify();
             toasts.start_leaving(id)
@@ -74,8 +89,40 @@ impl ToastExtension for AsyncApp {
 
 /// Closes all the toasts, the persistent ones too.
 fn clear_toasts(_: &ClearToasts, cx: &mut App) {
-    let ids: Vec<ToastId> = cx.state().toasts.read(cx).shown().iter().map(|shown| shown.id).collect();
+    let Some(toasts) = toasts(cx) else { return };
+    let ids: Vec<ToastId> = toasts.read(cx).shown().iter().map(|shown| shown.id).collect();
     for id in ids {
         cx.dismiss_toast(id);
     }
+}
+
+/// How many failed items a toast names, before "and N more".
+const LISTED_FAILURES: usize = 3;
+
+/// A single toast for the items an operation couldn't handle, given as their
+/// name and error; `None` when none failed. `message` writes the sentence
+/// around the name of the item, or around "3 of 5 items" when more failed.
+pub fn failures_toast(failures: &[(String, String)], total: usize, message: impl FnOnce(&str) -> String) -> Option<Toast> {
+    match failures {
+        [] => None,
+        [(name, error)] => Some(Toast::error(message(name)).details(error.clone())),
+        _ => {
+            let mut lines: Vec<String> = failures.iter()
+                .take(LISTED_FAILURES)
+                .map(|(name, error)| format!("{name}: {error}"))
+                .collect();
+            if failures.len() > LISTED_FAILURES {
+                lines.push(format!("and {} more", failures.len() - LISTED_FAILURES));
+            }
+            let items = format!("{} of {total} items", failures.len());
+            Some(Toast::error(message(&items)).details(lines.join("\n")))
+        }
+    }
+}
+
+/// The name of the item for a message, or the whole path for a root.
+pub fn item_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }

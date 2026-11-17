@@ -14,7 +14,7 @@ use crate::features::execute::run_command;
 use crate::features::transfer::{ItemsDropped, receive_drops, transfer_into};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
-use crate::features::toasts::ToastExtension;
+use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
 use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
@@ -430,15 +430,23 @@ impl CurrentFolder {
         let current = self.current;
         let tab = self.tab.downgrade();
         cx.spawn(async move |_, cx| {
+            let total = paths.len();
             let mut deleted = HashSet::new();
+            let mut failures = Vec::new();
             for path in paths {
                 match daemon::delete(path.clone(), mode, cx).await {
                     Ok(()) => {
                         let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
                         deleted.insert(path);
                     }
-                    Err(e) => log::error!("Could not delete {}: {e}", path.display()),
+                    Err(e) => {
+                        log::error!("Could not delete {}: {e}", path.display());
+                        failures.push((item_name(&path), e.to_string()));
+                    }
                 }
+            }
+            if let Some(toast) = failures_toast(&failures, total, |items| format!("Could not delete {items}")) {
+                cx.toast(toast);
             }
 
             // update selected item if needed
@@ -570,13 +578,13 @@ impl CurrentFolder {
         if item.is_dir() {
             self.tab.update(cx, |tab, cx| tab.navigate_to(item.path, cx));
         } else {
-            open_path(&item.path, None);
+            open_path(&item.path, None, cx);
         }
     }
 
     fn open(&mut self, action: &Open, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(item) = self.selected_item(cx) {
-            open_path(&item.path, action.with.clone());
+            open_path(&item.path, action.with.clone(), cx);
         }
     }
 
@@ -585,6 +593,7 @@ impl CurrentFolder {
         let file = self.selected_item(cx).map(|item| item.path);
         if let Err(e) = run_command(&action.command, &folder, file.as_deref()) {
             log::error!("Could not run \"{}\": {}", action.command, e);
+            cx.toast(Toast::error(format!("Could not run \"{}\"", action.command)).details(e.to_string()));
         }
     }
 
@@ -801,13 +810,19 @@ impl CurrentFolder {
         for (_, name) in &renames {
             *seen.entry(name.clone()).or_insert(0) += 1;
         }
+        let total = renames.len();
+        let mut clashes = Vec::new();
         renames.retain(|(from, name)| {
             let unique = seen.get(name) == Some(&1);
             if !unique {
                 log::warn!("Not renaming {}: another item would be named {name} too", from.display());
+                clashes.push((item_name(from), format!("another item would be named {name} too")));
             }
             unique
         });
+        if let Some(toast) = failures_toast(&clashes, total, |items| format!("Not renaming {items}")) {
+            cx.toast(toast);
+        }
 
         if !request.all && let Some(next) = self.current.map(|idx| idx + 1) && next < self.items.read(cx).len() {
             self.select_index(next, cx);
@@ -827,6 +842,8 @@ impl CurrentFolder {
         let folder = self.folder.folder().map(|folder| folder.downgrade());
         let tab = self.tab.downgrade();
         cx.spawn(async move |view, cx| {
+            let total = renames.len();
+            let mut failures = Vec::new();
             for (to, from, new_name) in renames {
                 match daemon::move_item(from.clone(), to.clone(), false, cx).await {
                     Ok(()) if select_renamed => {
@@ -844,8 +861,14 @@ impl CurrentFolder {
                         });
                     }
                     Ok(()) => {}
-                    Err(e) => log::error!("Could not rename {}: {e}", from.display()),
+                    Err(e) => {
+                        log::error!("Could not rename {}: {e}", from.display());
+                        failures.push((item_name(&from), e.to_string()));
+                    }
                 }
+            }
+            if let Some(toast) = failures_toast(&failures, total, |items| format!("Could not rename {items}")) {
+                cx.toast(toast);
             }
             reload(folder, cx).await;
         }).detach();
@@ -996,12 +1019,13 @@ fn is_valid_name(name: &str) -> bool {
 }
 
 /// Opens `path` with the application `with`, or the system's default one.
-fn open_path(path: &Path, with: Option<String>) {
+fn open_path(path: &Path, with: Option<String>, cx: &mut App) {
     let result = match with {
         Some(app) => open::with_detached(path, app),
         None => open::that_detached(path),
     };
     if let Err(e) = result {
         log::error!("Could not open {}: {}", path.display(), e);
+        cx.toast(Toast::error(format!("Could not open {}", item_name(path))).details(e.to_string()));
     }
 }

@@ -1,10 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use gpui::{App, AsyncApp, ExternalPaths, FileDragPaths, InteractiveElement, Styled, Window};
 use crate::colors;
 use crate::daemon;
-use crate::features::toasts::ToastExtension;
-use crate::structs::{ClipboardOperation, StateExtension, Toast};
+use crate::features::toasts::{ToastExtension, failures_toast, item_name};
+use crate::structs::{ClipboardOperation, StateExtension};
 
 /// Items dropped in a panel, to be put into `destination`.
 #[derive(Clone)]
@@ -59,38 +59,12 @@ pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation:
             Ok(()) => {}
             Err(e) => {
                 log::error!("Could not put {} in {}: {e}", from.display(), destination.display());
-                failures.push((display_name(&from), e.to_string()));
+                failures.push((item_name(&from), e.to_string()));
             }
         }
     }
-    report_failures(&failures, total, &destination, cx);
-}
-
-/// How many failed items a toast names, before "and N more".
-const LISTED_FAILURES: usize = 3;
-
-fn report_failures(failures: &[(String, String)], total: usize, destination: &Path, cx: &mut AsyncApp) {
-    let folder = display_name(destination);
-    match failures {
-        [] => {}
-        [(name, error)] => cx.toast(Toast::error(format!("Could not put {name} in {folder}")).details(error.clone())),
-        _ => {
-            let mut lines: Vec<String> = failures.iter()
-                .take(LISTED_FAILURES)
-                .map(|(name, error)| format!("{name}: {error}"))
-                .collect();
-            if failures.len() > LISTED_FAILURES {
-                lines.push(format!("and {} more", failures.len() - LISTED_FAILURES));
-            }
-            let message = format!("Could not put {} of {total} items in {folder}", failures.len());
-            cx.toast(Toast::error(message).details(lines.join("\n")));
-        }
+    let folder = item_name(&destination);
+    if let Some(toast) = failures_toast(&failures, total, |items| format!("Could not put {items} in {folder}")) {
+        cx.toast(toast);
     }
-}
-
-/// The name of the item, or the whole path for a root.
-fn display_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
 }

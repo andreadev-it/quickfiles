@@ -56,6 +56,10 @@ pub const BORDER_COLOR: Hsla = Hsla {
     h: 0.0, s: 0.0, l: 0.3, a: 1.0
 };
 
+pub const WARNING: Hsla = Hsla {
+    h: 0.11, s: 0.9, l: 0.55, a: 1.0
+};
+
 pub const ERROR: Hsla = Hsla {
     h: 0.0, s: 0.7, l: 0.6, a: 1.0
 };

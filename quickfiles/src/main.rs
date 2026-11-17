@@ -6,7 +6,8 @@ use quickfiles_ui::input;
 use quickfiles_ui::assets::Assets;
 use quickfiles_ui::components::AppRoot;
 use quickfiles_ui::features::tabs::TabExtension;
-use quickfiles_ui::structs::AppState;
+use quickfiles_ui::structs::{AppState, Toast};
+use quickfiles_ui::features::toasts::ToastExtension;
 use quickfiles_core::config::Config;
 use quickfiles_core::paths::expand_home;
 use gpui_platform::current_platform;
@@ -41,6 +42,7 @@ fn main() {
     Application::with_platform(current_platform(false))
         .with_assets(Assets)
         .run(move |cx: &mut App| {
+            features::toasts::init(cx);
             input::init(cx);
             daemon::init(cx);
             features::init(cx);
@@ -49,6 +51,7 @@ fn main() {
 
             let config = Config::load().unwrap_or_else(|e| {
                 log::warn!("Ignoring the configuration file: {e}");
+                cx.toast(Toast::warning("The configuration has problems: using the default one").details(e.to_string()).persistent());
                 Config::default()
             });
             let folder = folder.unwrap_or_else(|| config.start_folder());

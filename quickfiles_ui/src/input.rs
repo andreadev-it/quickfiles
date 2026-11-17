@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, OperatingSystem, Window};
 use serde_json::json;
 use crate::assets::Assets;
+use crate::features::toasts::ToastExtension;
+use crate::structs::Toast;
 use keymap::{GLOBAL_CONTEXT, Keymap};
 use parser::Feed;
 
@@ -107,7 +109,10 @@ fn action_params(args: Option<&serde_json::Value>, count: Option<usize>) -> Opti
 fn dispatch(name: &str, params: Option<serde_json::Value>, window: &mut Window, cx: &mut App) {
     match cx.build_action(name, params) {
         Ok(action) => window.dispatch_action(action, cx),
-        Err(e) => log::warn!("Could not build action {name}: {e}"),
+        Err(e) => {
+            log::warn!("Could not build action {name}: {e}");
+            cx.toast(Toast::warning(format!("The keymap binds an invalid action: {name}")).details(e.to_string()));
+        }
     }
 }
 
@@ -138,8 +143,10 @@ fn active_contexts<'a>(keymap: &'a Keymap, stack: &[KeyContext]) -> Vec<&'a str>
 
 /// The default keymap, extended by the user's one when present.
 /// An invalid user keymap is reported and ignored.
-fn load_keymap(cx: &App) -> Keymap {
-    let is_action = |name: &str| cx.all_action_names().contains(&name);
+fn load_keymap(cx: &mut App) -> Keymap {
+    // Copied, so that the toasts below can borrow the app
+    let action_names = cx.all_action_names().to_vec();
+    let is_action = |name: &str| action_names.contains(&name);
     let default = Assets::get(DEFAULT_KEYMAP_PATH).expect("the default keymap is embedded");
     let default = std::str::from_utf8(&default.data).expect("the default keymap is UTF-8");
 
@@ -147,10 +154,16 @@ fn load_keymap(cx: &App) -> Keymap {
         match fs::read_to_string(&path) {
             Ok(user) => match Keymap::parse(&[default, &user], is_action) {
                 Ok(keymap) => return keymap,
-                Err(e) => log::warn!("Ignoring keymap {}: {e}", path.display()),
+                Err(e) => {
+                    log::warn!("Ignoring keymap {}: {e}", path.display());
+                    cx.toast(Toast::warning("The keymap has problems: using the default one").details(e.to_string()).persistent());
+                }
             },
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => log::warn!("Could not read keymap {}: {e}", path.display()),
+            Err(e) => {
+                log::warn!("Could not read keymap {}: {e}", path.display());
+                cx.toast(Toast::warning("Could not read the keymap: using the default one").details(e.to_string()).persistent());
+            }
         }
     }
     Keymap::parse(&[default], is_action).expect("the default keymap is valid")

@@ -5,10 +5,11 @@ pub type ToastId = usize;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Info,
+    Warning,
     Error,
 }
 
-/// What a toast says, built with `Toast::info` or `Toast::error` and shown
+/// What a toast says, built with `Toast::info`, `Toast::warning` or `Toast::error` and shown
 /// with `cx.toast(...)`.
 #[derive(Clone)]
 #[must_use = "a toast appears only when passed to cx.toast"]
@@ -24,6 +25,10 @@ pub struct Toast {
 impl Toast {
     pub fn info(message: impl Into<SharedString>) -> Self {
         Self::new(ToastKind::Info, message.into())
+    }
+
+    pub fn warning(message: impl Into<SharedString>) -> Self {
+        Self::new(ToastKind::Warning, message.into())
     }
 
     pub fn error(message: impl Into<SharedString>) -> Self {

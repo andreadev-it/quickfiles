@@ -43,6 +43,7 @@ fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>) 
     let ShownToast { id, toast, leaving } = shown;
     let (icon_name, icon_color) = match toast.kind {
         ToastKind::Info => ("info", colors::TEXT),
+        ToastKind::Warning => ("warning", colors::WARNING),
         ToastKind::Error => ("x-circle", colors::ERROR),
     };
     let persistent = toast.persistent;

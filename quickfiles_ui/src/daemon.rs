@@ -15,6 +15,8 @@ use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::config::DeleteMode;
 use quickfiles_core::devices::Device;
 use quickfiles_core::paths;
+use crate::features::toasts::ToastExtension;
+use crate::structs::Toast;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
@@ -156,6 +158,7 @@ fn connect_if_needed(cx: &mut App) {
         }
         Err(e) => {
             log::error!("{NOT_AVAILABLE}: {e}");
+            cx.toast(Toast::error(NOT_AVAILABLE).details(e.to_string()).persistent());
             Connection::Unavailable
         }
     };
