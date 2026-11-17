@@ -8,7 +8,7 @@ mod parser;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, Window};
+use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, OperatingSystem, Window};
 use serde_json::json;
 use crate::assets::Assets;
 use keymap::{GLOBAL_CONTEXT, Keymap};
@@ -62,7 +62,7 @@ pub fn init(cx: &mut App) {
     cx.set_global(GlobalInputState(state.clone()));
 
     cx.intercept_keystrokes(move |event, window, cx| {
-        let key = key_name(&event.keystroke);
+        let key = key_name(&event.keystroke, cx.platform_info().os);
         if STANDALONE_MODIFIERS.contains(&key.as_str()) {
             return;
         }
@@ -113,12 +113,12 @@ fn dispatch(name: &str, params: Option<serde_json::Value>, window: &mut Window, 
 
 /// Writes a keystroke the way the keymap does: the typed character when there
 /// is one ("T", "'"), otherwise the key with its modifiers ("ctrl-o", "escape").
-fn key_name(keystroke: &Keystroke) -> String {
+fn key_name(keystroke: &Keystroke, os: OperatingSystem) -> String {
     let modifiers = &keystroke.modifiers;
     let has_command_modifier = modifiers.control || modifiers.alt || modifiers.platform || modifiers.function;
     match &keystroke.key_char {
         Some(c) if !has_command_modifier && !c.trim().is_empty() => c.clone(),
-        _ => keystroke.unparse(),
+        _ => keystroke.unparse(os),
     }
 }
 

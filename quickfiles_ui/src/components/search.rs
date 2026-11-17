@@ -46,7 +46,7 @@ impl Search {
 
     // The text input leaves alone the keys with ctrl, so they reach here
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.unparse().as_str() {
+        match event.keystroke.unparse(cx.platform_info().os).as_str() {
             "ctrl-r" => Self::toggle_regex(cx),
             "ctrl-h" => {
                 self.toggle_replace(window, cx);
