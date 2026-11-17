@@ -50,7 +50,7 @@ fn serve(name: Name<'static>, idle_timeout: Duration) -> io::Result<()> {
                 });
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(ACCEPT_INTERVAL),
-            Err(e) => eprintln!("Could not accept a client: {e}"),
+            Err(e) => log::error!("Could not accept a client: {e}"),
         }
 
         if connections.load(Ordering::SeqCst) > 0 {
@@ -79,12 +79,12 @@ fn serve_client(stream: Stream) {
             Ok(request) => request,
             Err(ProtocolError::Io(e)) if e.kind() == ErrorKind::UnexpectedEof => return,
             Err(e) => {
-                eprintln!("Closing a client after an invalid request: {e}");
+                log::warn!("Closing a client after an invalid request: {e}");
                 return;
             }
         };
         if let Err(e) = send(&mut writer, &handlers::handle(request, &LocalFs)) {
-            eprintln!("Could not answer a client: {e}");
+            log::error!("Could not answer a client: {e}");
             return;
         }
     }

@@ -107,7 +107,7 @@ fn action_params(args: Option<&serde_json::Value>, count: Option<usize>) -> Opti
 fn dispatch(name: &str, params: Option<serde_json::Value>, window: &mut Window, cx: &mut App) {
     match cx.build_action(name, params) {
         Ok(action) => window.dispatch_action(action, cx),
-        Err(e) => eprintln!("Could not build action {name}: {e}"),
+        Err(e) => log::warn!("Could not build action {name}: {e}"),
     }
 }
 
@@ -147,10 +147,10 @@ fn load_keymap(cx: &App) -> Keymap {
         match fs::read_to_string(&path) {
             Ok(user) => match Keymap::parse(&[default, &user], is_action) {
                 Ok(keymap) => return keymap,
-                Err(e) => eprintln!("Ignoring keymap {}: {e}", path.display()),
+                Err(e) => log::warn!("Ignoring keymap {}: {e}", path.display()),
             },
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => eprintln!("Could not read keymap {}: {e}", path.display()),
+            Err(e) => log::warn!("Could not read keymap {}: {e}", path.display()),
         }
     }
     Keymap::parse(&[default], is_action).expect("the default keymap is valid")

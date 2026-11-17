@@ -23,12 +23,13 @@ struct Args {
 }
 
 fn main() {
+    quickfiles_core::logging::init();
     let args = Args::parse();
 
     // This starts the daemon section of the executable
     if args.daemon {
         if let Err(e) = quickfiles_daemon::run() {
-            eprintln!("The daemon stopped: {e}");
+            log::error!("The daemon stopped: {e}");
             std::process::exit(1);
         }
         return;
@@ -47,7 +48,7 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);
 
             let config = Config::load().unwrap_or_else(|e| {
-                eprintln!("Ignoring the configuration file: {e}");
+                log::warn!("Ignoring the configuration file: {e}");
                 Config::default()
             });
             let folder = folder.unwrap_or_else(|| config.start_folder());
@@ -82,12 +83,12 @@ fn command_line_folder(path: &std::path::Path) -> Option<PathBuf> {
     let path = match path::absolute(&path) {
         Ok(path) => path,
         Err(e) => {
-            eprintln!("Ignoring the path {}: {e}", path.display());
+            log::warn!("Ignoring the path {}: {e}", path.display());
             return None;
         }
     };
     if !path.is_dir() {
-        eprintln!("Ignoring the path {}: it is not a folder", path.display());
+        log::warn!("Ignoring the path {}: it is not a folder", path.display());
         return None;
     }
     Some(path)

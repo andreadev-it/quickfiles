@@ -53,7 +53,7 @@ pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation:
                 cx.update(|cx| cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx)));
             }
             Ok(()) => {}
-            Err(e) => eprintln!("Could not put {} in {}: {e}", from.display(), destination.display()),
+            Err(e) => log::error!("Could not put {} in {}: {e}", from.display(), destination.display()),
         }
     }
 }

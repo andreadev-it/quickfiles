@@ -7,6 +7,7 @@ edition = "2024"
 clap = { version = "4.6.7", features = ["derive"] }
 gpui-unofficial = "1.28.1"
 gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.28.1" }
+log = "0.4.29"
 quickfiles_core = { path = "../quickfiles_core" }
 quickfiles_daemon = { version = "0.1.0", path = "../quickfiles_daemon" }
 quickfiles_ui = { path = "../quickfiles_ui" }

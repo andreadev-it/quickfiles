@@ -40,7 +40,7 @@ impl Markers {
                 markers
             }
             Err(e) => {
-                eprintln!("Could not read the markers {}: {e}", path.display());
+                log::warn!("Could not read the markers {}: {e}", path.display());
                 Self::default()
             }
         }
@@ -83,11 +83,11 @@ impl Markers {
         if let Some(dir) = path.parent()
             && let Err(e) = fs::create_dir_all(dir)
         {
-            eprintln!("Could not create the folder {}: {e}", dir.display());
+            log::error!("Could not create the folder {}: {e}", dir.display());
             return;
         }
         if let Err(e) = fs::write(&path, to_text(&self.markers)) {
-            eprintln!("Could not save the markers {}: {e}", path.display());
+            log::error!("Could not save the markers {}: {e}", path.display());
         }
     }
 }
@@ -108,7 +108,7 @@ fn parse(source: &str) -> Vec<Marker> {
     let mut markers: Vec<Marker> = Vec::new();
     for line in source.lines().filter(|line| !line.trim().is_empty()) {
         let Some(marker) = parse_line(line) else {
-            eprintln!("Ignoring the invalid marker line \"{line}\"");
+            log::warn!("Ignoring the invalid marker line \"{line}\"");
             continue;
         };
         match markers.iter_mut().find(|m| m.letter == marker.letter) {

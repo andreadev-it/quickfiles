@@ -29,7 +29,7 @@ pub fn thumbnail(path: &Path, make: impl FnOnce() -> Result<Thumbnail, Thumbnail
     }
     let thumbnail = make()?;
     if let Err(e) = entry.write(&thumbnail) {
-        eprintln!("Could not save the thumbnail of {}: {e}", path.display());
+        log::warn!("Could not save the thumbnail of {}: {e}", path.display());
     }
     Ok(thumbnail)
 }

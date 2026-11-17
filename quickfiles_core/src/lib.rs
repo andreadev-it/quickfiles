@@ -3,6 +3,7 @@ pub mod config;
 pub mod devices;
 pub mod files;
 pub mod json;
+pub mod logging;
 pub mod paths;
 pub mod protocol;
 pub mod storage;

@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 interprocess = "2.4.6"
+log = "0.4.29"
 md-5 = "0.11.0"
 png = "0.18.1"
 quickfiles_core = { version = "0.1.0", path = "../quickfiles_core" }

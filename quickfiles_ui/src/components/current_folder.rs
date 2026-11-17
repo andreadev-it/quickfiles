@@ -436,7 +436,7 @@ impl CurrentFolder {
                         let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
                         deleted.insert(path);
                     }
-                    Err(e) => eprintln!("Could not delete {}: {e}", path.display()),
+                    Err(e) => log::error!("Could not delete {}: {e}", path.display()),
                 }
             }
 
@@ -583,7 +583,7 @@ impl CurrentFolder {
         let folder = self.tab.read(cx).path();
         let file = self.selected_item(cx).map(|item| item.path);
         if let Err(e) = run_command(&action.command, &folder, file.as_deref()) {
-            eprintln!("Could not run \"{}\": {}", action.command, e);
+            log::error!("Could not run \"{}\": {}", action.command, e);
         }
     }
 
@@ -756,7 +756,7 @@ impl CurrentFolder {
         let tab = self.tab.downgrade();
         cx.spawn(async move |_, cx| {
             if let Err(e) = daemon::create_path(folder_path.clone(), fragments.clone(), is_dir, cx).await {
-                eprintln!("Could not create {text}: {e}");
+                log::error!("Could not create {text}: {e}");
                 return;
             }
             // path_fragments never gives an empty list
@@ -802,7 +802,7 @@ impl CurrentFolder {
         renames.retain(|(from, name)| {
             let unique = seen.get(name) == Some(&1);
             if !unique {
-                eprintln!("Not renaming {}: another item would be named {name} too", from.display());
+                log::warn!("Not renaming {}: another item would be named {name} too", from.display());
             }
             unique
         });
@@ -842,7 +842,7 @@ impl CurrentFolder {
                         });
                     }
                     Ok(()) => {}
-                    Err(e) => eprintln!("Could not rename {}: {e}", from.display()),
+                    Err(e) => log::error!("Could not rename {}: {e}", from.display()),
                 }
             }
             reload(folder, cx).await;
@@ -1000,6 +1000,6 @@ fn open_path(path: &Path, with: Option<String>) {
         None => open::that_detached(path),
     };
     if let Err(e) = result {
-        eprintln!("Could not open {}: {}", path.display(), e);
+        log::error!("Could not open {}: {}", path.display(), e);
     }
 }

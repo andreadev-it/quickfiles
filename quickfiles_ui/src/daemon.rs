@@ -3,6 +3,7 @@
 //! running; when it can't be reached, every request fails.
 
 use std::collections::HashMap;
+use std::fs::{self, File};
 use std::io::{self, BufReader, ErrorKind};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -13,6 +14,7 @@ use gpui::{App, AsyncApp, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::config::DeleteMode;
 use quickfiles_core::devices::Device;
+use quickfiles_core::paths;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
@@ -133,7 +135,7 @@ fn send_request(request_for: impl FnOnce(RequestId) -> Request, cx: &mut App) ->
     let id = daemon.next_id;
     daemon.next_id += 1;
     if let Err(e) = send(sender, &request_for(id)) {
-        eprintln!("Could not reach the daemon: {e}");
+        log::error!("Could not reach the daemon: {e}");
         daemon.connection = Connection::NotConnected;
         return None;
     }
@@ -153,7 +155,7 @@ fn connect_if_needed(cx: &mut App) {
             Connection::Connected(sender)
         }
         Err(e) => {
-            eprintln!("{NOT_AVAILABLE}: {e}");
+            log::error!("{NOT_AVAILABLE}: {e}");
             Connection::Unavailable
         }
     };
@@ -181,7 +183,7 @@ fn connect_or_start() -> io::Result<Stream> {
 /// no terminal signals, and stdout free for the path printed on quit.
 fn start_daemon() -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
-    command.arg("--daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.arg("--daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(daemon_log());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -200,6 +202,28 @@ fn start_daemon() -> io::Result<()> {
     Ok(())
 }
 
+/// Where the daemon writes its log: a new file each time it starts, with the
+/// previous one kept as `daemon.old.log`.
+fn daemon_log() -> Stdio {
+    let Some(dir) = paths::state_dir() else {
+        return Stdio::null();
+    };
+    let path = dir.join("daemon.log");
+    let file = fs::create_dir_all(&dir)
+        .and_then(|()| match fs::rename(&path, dir.join("daemon.old.log")) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        })
+        .and_then(|()| File::create(&path));
+    match file {
+        Ok(file) => file.into(),
+        Err(e) => {
+            log::warn!("The daemon won't keep a log in {}: {e}", path.display());
+            Stdio::null()
+        }
+    }
+}
+
 /// Reads the responses on a thread and hands them to the app's thread.
 fn read_responses(receiver: RecvHalf, cx: &mut App) {
     let (tx, rx) = async_channel::unbounded();
@@ -214,7 +238,7 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
                 }
                 Err(ProtocolError::Io(e)) if e.kind() == ErrorKind::UnexpectedEof => return,
                 Err(e) => {
-                    eprintln!("Disconnecting from the daemon: {e}");
+                    log::error!("Disconnecting from the daemon: {e}");
                     return;
                 }
             }
