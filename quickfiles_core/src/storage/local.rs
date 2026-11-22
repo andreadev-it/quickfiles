@@ -3,8 +3,18 @@ use chrono::DateTime;
 use std::fs::{self, DirEntry, File, Metadata};
 use std::io::{BufRead, BufReader, ErrorKind, Seek};
 use std::path::{Path, PathBuf};
-use crate::files::{FileOpError, ItemDetails, ItemType, LoadDirError, QuickItem};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use ignore::{WalkBuilder, WalkState};
+use crate::files::{FileOpError, ItemDetails, ItemType, LoadDirError, QuickItem, WalkOptions, WalkedItem};
 use super::Storage;
+
+/// A walk hands over what it found when it has this many items...
+const WALK_BATCH_SIZE: usize = 2000;
+/// ...or when this long has passed since the last batch, so the first items arrive soon.
+const WALK_BATCH_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The file systems mounted on the user's computer.
 pub struct LocalFs;
@@ -16,6 +26,79 @@ impl Storage for LocalFs {
             .filter_map(|entry| entry.ok())
             .map(item_from_entry)
             .collect())
+    }
+
+    fn walk(&self, root: &Path, options: &WalkOptions, on_items: &(dyn Fn(Vec<WalkedItem>) -> bool + Sync)) -> Result<bool, LoadDirError> {
+        // The walker skips what it can't read, root included: these tell why
+        if !fs::metadata(root)?.is_dir() {
+            return Err(LoadDirError::NotADirectory);
+        }
+        fs::read_dir(root)?;
+
+        let WalkOptions { include_hidden, respect_ignore_files, max_items, .. } = *options;
+        let excluded = excluded_folders(&options.excluded_folders);
+        let walker = WalkBuilder::new(root)
+            .standard_filters(false)
+            .git_ignore(respect_ignore_files)
+            .git_exclude(respect_ignore_files)
+            .ignore(respect_ignore_files)
+            // A subfolder of a repository follows the repository's ignore files too
+            .parents(respect_ignore_files)
+            // The walker's own idea of hidden differs from the app's one on Windows
+            .hidden(false)
+            .filter_entry(move |entry| {
+                (include_hidden || !walked_entry_is_hidden(entry)) && !is_excluded_folder(entry, &excluded)
+            })
+            .build_parallel();
+
+        // The items found since the last batch, and when that batch left
+        let pending = Mutex::new((Vec::new(), Instant::now()));
+        let found = AtomicUsize::new(0);
+        let truncated = AtomicBool::new(false);
+        let stopped = AtomicBool::new(false);
+        walker.run(|| Box::new(|entry| {
+            if stopped.load(Ordering::Relaxed) {
+                return WalkState::Quit;
+            }
+            let Ok(entry) = entry else { return WalkState::Continue };
+            // The root itself
+            if entry.depth() == 0 {
+                return WalkState::Continue;
+            }
+            if found.fetch_add(1, Ordering::Relaxed) >= max_items {
+                truncated.store(true, Ordering::Relaxed);
+                return WalkState::Quit;
+            }
+            let Ok(relative_path) = entry.path().strip_prefix(root) else {
+                return WalkState::Continue;
+            };
+            let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
+            let item = WalkedItem {
+                relative_path: relative_path.to_path_buf(),
+                item_type: if is_dir { ItemType::Directory } else { ItemType::File },
+            };
+            let batch = {
+                let mut pending = pending.lock().unwrap_or_else(|e| e.into_inner());
+                let (items, since) = &mut *pending;
+                items.push(item);
+                (items.len() >= WALK_BATCH_SIZE || since.elapsed() >= WALK_BATCH_INTERVAL).then(|| {
+                    *since = Instant::now();
+                    std::mem::take(items)
+                })
+            };
+            // Handed over outside the lock, so the other threads go on meanwhile
+            if batch.is_some_and(|batch| !on_items(batch)) {
+                stopped.store(true, Ordering::Relaxed);
+                return WalkState::Quit;
+            }
+            WalkState::Continue
+        }));
+
+        let (rest, _) = pending.into_inner().unwrap_or_else(|e| e.into_inner());
+        if !rest.is_empty() && !stopped.into_inner() {
+            on_items(rest);
+        }
+        Ok(truncated.into_inner())
     }
 
     fn move_item(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError> {
@@ -132,6 +215,41 @@ fn is_hidden(name: &OsStr, metadata: Option<&Metadata>) -> bool {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn is_hidden(name: &OsStr, _: Option<&Metadata>) -> bool {
     name.as_encoded_bytes().starts_with(b".")
+}
+
+/// The names or patterns of the folders a walk leaves out. An invalid
+/// pattern is left out itself, so the others still work.
+fn excluded_folders(patterns: &[String]) -> GlobSet {
+    let mut set = GlobSetBuilder::new();
+    for pattern in patterns {
+        // Windows doesn't tell "Node_Modules" from "node_modules"
+        match GlobBuilder::new(pattern).case_insensitive(cfg!(windows)).literal_separator(true).build() {
+            Ok(glob) => { set.add(glob); }
+            Err(e) => log::warn!("Ignoring the excluded folder {pattern:?}: {e}"),
+        }
+    }
+    set.build().unwrap_or_else(|e| {
+        log::warn!("Ignoring the excluded folders: {e}");
+        GlobSet::empty()
+    })
+}
+
+/// Whether the entry is a folder whose name is excluded; the walked folder never is.
+fn is_excluded_folder(entry: &ignore::DirEntry, excluded: &GlobSet) -> bool {
+    entry.depth() > 0
+        && entry.file_type().is_some_and(|kind| kind.is_dir())
+        && excluded.is_match(entry.file_name())
+}
+
+/// Hidden as in `item_from_entry`. Only Windows and macOS need the metadata,
+/// which elsewhere would cost a system call for each item.
+fn walked_entry_is_hidden(entry: &ignore::DirEntry) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    let metadata = entry.metadata().ok();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let metadata: Option<Metadata> = None;
+    // The walked folder may be hidden itself
+    entry.depth() > 0 && is_hidden(entry.file_name(), metadata.as_ref())
 }
 
 fn same_item(a: &Path, b: &Path) -> bool {
@@ -293,6 +411,129 @@ mod tests {
 
         LocalFs.delete(&link).unwrap();
         assert!(target.join("file").exists());
+    }
+
+    /// The items found, sorted by path, and whether the walk stopped at the limit.
+    fn walk(root: &Path, include_hidden: bool, respect_ignore_files: bool, max_items: usize) -> (Vec<WalkedItem>, bool) {
+        let items = Mutex::new(Vec::new());
+        let options = WalkOptions { include_hidden, respect_ignore_files, excluded_folders: Vec::new(), max_items };
+        let truncated = LocalFs.walk(root, &options, &|batch| {
+            items.lock().unwrap().extend(batch);
+            true
+        }).unwrap();
+        let mut items = items.into_inner().unwrap();
+        items.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+        (items, truncated)
+    }
+
+    fn walked_paths(walked: &(Vec<WalkedItem>, bool)) -> Vec<String> {
+        walked.0.iter().map(|item| item.relative_path.to_string_lossy().replace('\\', "/")).collect()
+    }
+
+    #[test]
+    fn walks_every_subfolder() {
+        let dir = TestDir::new("walk");
+        fs::create_dir_all(dir.0.join("b/inner")).unwrap();
+        fs::write(dir.0.join("b/inner/deep.txt"), "").unwrap();
+        fs::write(dir.0.join("a.txt"), "").unwrap();
+
+        let walked = walk(&dir.0, false, false, 100);
+        assert_eq!(walked_paths(&walked), ["a.txt", "b", "b/inner", "b/inner/deep.txt"]);
+        assert!(walked.0[1].is_dir());
+        assert!(!walked.0[3].is_dir());
+        assert!(!walked.1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hidden_items_are_walked_only_when_asked() {
+        let dir = TestDir::new("walk-hidden");
+        fs::create_dir_all(dir.0.join(".hidden")).unwrap();
+        fs::write(dir.0.join(".hidden/inside.txt"), "").unwrap();
+        fs::write(dir.0.join("shown.txt"), "").unwrap();
+
+        assert_eq!(walked_paths(&walk(&dir.0, false, false, 100)), ["shown.txt"]);
+        assert_eq!(walked_paths(&walk(&dir.0, true, false, 100)), [".hidden", ".hidden/inside.txt", "shown.txt"]);
+    }
+
+    #[test]
+    fn ignore_files_are_respected_only_when_asked() {
+        let dir = TestDir::new("walk-ignore");
+        fs::create_dir_all(dir.0.join("target")).unwrap();
+        fs::write(dir.0.join("target/build.o"), "").unwrap();
+        fs::write(dir.0.join(".ignore"), "target/\n").unwrap();
+
+        assert_eq!(walked_paths(&walk(&dir.0, true, true, 100)), [".ignore"]);
+        assert_eq!(walked_paths(&walk(&dir.0, true, false, 100)), [".ignore", "target", "target/build.o"]);
+    }
+
+    #[test]
+    fn excluded_folders_are_left_out_with_their_content() {
+        let dir = TestDir::new("walk-excluded");
+        fs::create_dir_all(dir.0.join("app/node_modules/lib")).unwrap();
+        fs::create_dir_all(dir.0.join("pkg.egg-info")).unwrap();
+        fs::write(dir.0.join("app/node_modules/lib/index.js"), "").unwrap();
+        // Only folders are excluded
+        fs::write(dir.0.join("app/venv"), "").unwrap();
+
+        let options = WalkOptions {
+            include_hidden: true,
+            respect_ignore_files: false,
+            excluded_folders: vec!["node_modules".into(), "venv".into(), "*.egg-info".into(), "[invalid".into()],
+            max_items: 100,
+        };
+        let items = Mutex::new(Vec::new());
+        LocalFs.walk(&dir.0, &options, &|batch| {
+            items.lock().unwrap().extend(batch);
+            true
+        }).unwrap();
+        let mut paths: Vec<_> = items.into_inner().unwrap().iter().map(|item| item.relative_path.to_string_lossy().replace('\\', "/")).collect();
+        paths.sort();
+        assert_eq!(paths, ["app", "app/venv"]);
+
+        // The walked folder itself is never excluded
+        let inside = dir.0.join("app/node_modules");
+        let found = AtomicUsize::new(0);
+        LocalFs.walk(&inside, &options, &|batch| {
+            found.fetch_add(batch.len(), Ordering::SeqCst);
+            true
+        }).unwrap();
+        assert_eq!(found.into_inner(), 2);
+    }
+
+    #[test]
+    fn the_walk_stops_when_asked() {
+        let dir = TestDir::new("walk-stop");
+        for i in 0..WALK_BATCH_SIZE * 3 {
+            fs::write(dir.0.join(format!("{i}.txt")), "").unwrap();
+        }
+        let batches = AtomicUsize::new(0);
+        let options = WalkOptions { include_hidden: false, respect_ignore_files: false, excluded_folders: Vec::new(), max_items: usize::MAX };
+        LocalFs.walk(&dir.0, &options, &|_| {
+            batches.fetch_add(1, Ordering::SeqCst);
+            false
+        }).unwrap();
+        // Other threads may hand over a batch before they see the stop
+        assert!(batches.into_inner() < 3);
+    }
+
+    #[test]
+    fn the_walk_stops_at_the_limit() {
+        let dir = TestDir::new("walk-limit");
+        for i in 0..10 {
+            fs::write(dir.0.join(format!("{i}.txt")), "").unwrap();
+        }
+        let (items, truncated) = walk(&dir.0, false, false, 4);
+        assert_eq!(items.len(), 4);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn walking_a_missing_folder_is_an_error() {
+        let dir = TestDir::new("walk-missing");
+        let options = WalkOptions { include_hidden: false, respect_ignore_files: true, excluded_folders: Vec::new(), max_items: 10 };
+        let result = LocalFs.walk(&dir.0.join("missing"), &options, &|_| true);
+        assert!(matches!(result, Err(LoadDirError::NotFound)));
     }
 
     #[test]

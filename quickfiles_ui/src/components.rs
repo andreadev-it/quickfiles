@@ -22,6 +22,7 @@ mod progress_bar;
 mod spinner;
 mod drag_preview;
 mod toast_list;
+mod picker;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -42,6 +43,7 @@ pub use progress_bar::ProgressBar;
 pub use spinner::{Spinner, spinner};
 pub use drag_preview::{DragPreview, drag_preview};
 pub use toast_list::{TOAST_SLIDE_DURATION, ToastList, toast_list};
+pub use picker::{Picker, PickerDelegate, PickerDismissed, highlighted_text};
 pub use search::{ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

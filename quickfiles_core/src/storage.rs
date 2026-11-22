@@ -6,13 +6,20 @@ mod local;
 
 use std::io::{BufRead, Seek};
 use std::path::Path;
-use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem};
+use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, WalkOptions, WalkedItem};
 
 pub use local::LocalFs;
 
 pub trait Storage {
     /// The items of the folder at `path`, unsorted.
     fn list_dir(&self, path: &Path) -> Result<Vec<QuickItem>, LoadDirError>;
+
+    /// Finds the items of the folder at `root` and of all its subfolders, as
+    /// `options` says, handing them to `on_items` in batches while it goes on,
+    /// in no particular order. The walk stops early when `on_items` returns false.
+    /// Returns whether the walk stopped at `options.max_items`.
+    /// Unreadable subfolders are skipped: only a `root` that can't be read is an error.
+    fn walk(&self, root: &Path, options: &WalkOptions, on_items: &(dyn Fn(Vec<WalkedItem>) -> bool + Sync)) -> Result<bool, LoadDirError>;
 
     /// Moves or renames a file or folder. Without `overwrite` an existing `to` is an error.
     fn move_item(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError>;

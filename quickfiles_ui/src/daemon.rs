@@ -17,12 +17,13 @@ use quickfiles_core::devices::Device;
 use quickfiles_core::paths;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
-use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
+use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 pub type FileOpResult = Result<(), FileOpError>;
 pub type InspectItemResult = Result<ItemDetails, FileOpError>;
+pub type WalkResult = Result<WalkBatch, LoadDirError>;
 
 const NOT_AVAILABLE: &str = "The daemon is not available";
 const DISCONNECTED: &str = "The daemon disconnected";
@@ -59,6 +60,40 @@ pub async fn list_dir(path: PathBuf, cx: &AsyncApp) -> ListDirResult {
         Ok(Response::ListDir { result, .. }) => result,
         Ok(_) => Err(LoadDirError::Io(WRONG_RESPONSE.to_string())),
         Err(e) => Err(LoadDirError::Io(e.to_string())),
+    }
+}
+
+/// The items of `root` and of all its subfolders, in batches as the daemon
+/// finds them. Dropping the stream stops the walk.
+pub fn walk(root: PathBuf, options: WalkOptions, cx: &mut App) -> WalkStream {
+    WalkStream {
+        receiver: send_request(|id| Request::Walk { id, root, options }, cx),
+        ended: false,
+    }
+}
+
+pub struct WalkStream {
+    /// `None` when the daemon couldn't be reached
+    receiver: Option<Receiver<Response>>,
+    ended: bool,
+}
+
+impl WalkStream {
+    /// The next batch, or `None` after the one that is `done` or an error.
+    pub async fn next(&mut self) -> Option<WalkResult> {
+        if self.ended {
+            return None;
+        }
+        let result = match &self.receiver {
+            None => Err(LoadDirError::Io(NOT_AVAILABLE.to_string())),
+            Some(receiver) => match receiver.recv().await {
+                Ok(Response::Walk { result, .. }) => result,
+                Ok(_) => Err(LoadDirError::Io(WRONG_RESPONSE.to_string())),
+                Err(_) => Err(LoadDirError::Io(DISCONNECTED.to_string())),
+            },
+        };
+        self.ended = !matches!(&result, Ok(batch) if !batch.done);
+        Some(result)
     }
 }
 
@@ -141,7 +176,8 @@ fn send_request(request_for: impl FnOnce(RequestId) -> Request, cx: &mut App) ->
         daemon.connection = Connection::NotConnected;
         return None;
     }
-    let (answer_sender, answer_receiver) = async_channel::bounded(1);
+    // Unbounded: a walk answers many times
+    let (answer_sender, answer_receiver) = async_channel::unbounded();
     daemon.pending.insert(id, answer_sender);
     Some(answer_receiver)
 }
@@ -257,12 +293,24 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
 }
 
 fn answer(response: Response, cx: &mut App) {
-    let id = match &response {
-        Response::ListDir { id, .. } | Response::ListDevices { id, .. } | Response::FileOp { id, .. } | Response::InspectItem { id, .. } | Response::Thumbnail { id, .. } => *id,
-    };
-    // Nobody waits anymore when the task that asked was dropped
-    if let Some(sender) = cx.global_mut::<Daemon>().pending.remove(&id) {
-        let _ = sender.try_send(response);
+    let id = response.id();
+    let daemon = cx.global_mut::<Daemon>();
+    if response.is_last() {
+        // Nobody waits anymore when the task that asked was dropped
+        if let Some(sender) = daemon.pending.remove(&id) {
+            let _ = sender.try_send(response);
+        }
+        return;
+    }
+    let Some(sender) = daemon.pending.get(&id) else { return };
+    if sender.try_send(response).is_err() {
+        // Nobody wants the rest: the daemon can stop
+        daemon.pending.remove(&id);
+        if let Connection::Connected(sender) = &mut daemon.connection
+            && let Err(e) = send(sender, &Request::Cancel { id })
+        {
+            log::warn!("Could not cancel request {id}: {e}");
+        }
     }
 }
 

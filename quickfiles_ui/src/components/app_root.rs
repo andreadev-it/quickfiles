@@ -1,5 +1,6 @@
-use gpui::{prelude::*, App, AppContext, Context, Entity, FocusHandle, Focusable, ParentElement, Render, Styled, Window, div, px};
-use crate::{colors, components::{Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension}};
+use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
+use crate::{colors, components::{PickerDismissed, Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension}};
+use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
@@ -8,6 +9,14 @@ pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
     pub tablayout_view: Entity<TabLayout>,
     pub statusbar_view: Entity<StatusBar>,
+    /// Shown over the whole app, with the focus, until it is dismissed
+    modal: Option<Modal>,
+}
+
+struct Modal {
+    view: AnyView,
+    focus_handle: FocusHandle,
+    _dismissed: Subscription,
 }
 
 // Focusing the app means focusing the current folder,
@@ -29,7 +38,10 @@ impl AppRoot {
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
         // Coming back to the window keeps an ongoing rename or search focused
         cx.observe_window_activation(window, |this, window, cx| {
-            let focus_handle = this.focus_handle(cx);
+            let focus_handle = match &this.modal {
+                Some(modal) => modal.focus_handle.clone(),
+                None => this.focus_handle(cx),
+            };
             if window.is_window_active() && !focus_handle.contains_focused(window, cx) {
                 window.focus(&focus_handle, cx);
             }
@@ -45,7 +57,68 @@ impl AppRoot {
             sidebar_view,
             statusbar_view: cx.new(|cx| StatusBar::new(cur_folder_view, cx)),
             tablayout_view,
+            modal: None,
         }
+    }
+
+    /// Shows `view` over the app, focused, until it emits `PickerDismissed`;
+    /// then the focus goes back to the current folder. It replaces the
+    /// modal already shown, if any.
+    pub fn show_modal<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + Focusable + EventEmitter<PickerDismissed>,
+    {
+        let focus_handle = view.focus_handle(cx);
+        window.focus(&focus_handle, cx);
+        self.modal = Some(Modal {
+            _dismissed: cx.subscribe_in(&view, window, |this, _, _: &PickerDismissed, window, cx| this.close_modal(window, cx)),
+            view: view.into(),
+            focus_handle,
+        });
+        cx.notify();
+    }
+
+    pub fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal.take().is_some() {
+            window.focus(&self.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
+    fn open_file_picker(&mut self, _: &OpenFilePicker, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = new_file_picker(cx.get_cur_tab(), window, cx);
+        self.show_modal(picker, window, cx);
+    }
+
+    /// The modal near the top, over a backdrop that dismisses it when clicked.
+    fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                div()
+                    .id("modal-backdrop")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .bg(hsla(0.0, 0.0, 0.0, 0.35))
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_modal(window, cx)))
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(60.0))
+                    .left_0()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    // Clicks on the modal don't reach the backdrop
+                    .child(div().occlude().child(modal.view.clone()))
+            )
     }
 }
 
@@ -68,6 +141,8 @@ impl Render for AppRoot {
         
         div()
             .id("app")
+            .on_action(cx.listener(Self::open_file_picker))
+            .relative()
             .flex()
             .flex_col()
             .w_full()
@@ -103,5 +178,6 @@ impl Render for AppRoot {
                     )
             )
             .child(self.statusbar_view.clone())
+            .when_some(self.modal.as_ref(), |el, modal| el.child(Self::render_modal(modal, cx)))
     }
 }

@@ -60,6 +60,46 @@ pub struct ItemDetails {
     pub mode: Option<u32>,
 }
 
+/// What a walk through a folder and its subfolders includes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalkOptions {
+    /// Hidden items, and everything inside hidden folders
+    pub include_hidden: bool,
+    /// Leaves out what `.gitignore` and `.ignore` files exclude, like a build folder
+    pub respect_ignore_files: bool,
+    /// Names of the folders to leave out with their content, like "node_modules".
+    /// They can be glob patterns ("*.egg-info"); the case matters except on Windows
+    pub excluded_folders: Vec<String>,
+    /// The walk stops after this many items, so a huge tree doesn't take forever
+    pub max_items: usize,
+}
+
+/// An item found walking a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalkedItem {
+    /// Path from the walked folder, which is not included
+    #[serde(with = "crate::paths::native")]
+    pub relative_path: PathBuf,
+    pub item_type: ItemType,
+}
+
+impl WalkedItem {
+    pub fn is_dir(&self) -> bool {
+        self.item_type == ItemType::Directory
+    }
+}
+
+/// Some of the items found walking a folder: a walk sends them as it finds
+/// them, in no particular order, then a last batch with `done`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalkBatch {
+    pub items: Vec<WalkedItem>,
+    /// The walk is over: no batch follows
+    pub done: bool,
+    /// The walk stopped at `WalkOptions::max_items`: some items are missing
+    pub truncated: bool,
+}
+
 #[derive(Debug, Error, Serialize, Deserialize)]
 pub enum LoadDirError {
     #[error("Permission denied")]

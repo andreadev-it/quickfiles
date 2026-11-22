@@ -22,3 +22,11 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.miniz_oxide]
 opt-level = 3
+
+# Matching and walking thousands of paths for the file picker must stay instant
+[profile.dev.package.nucleo-matcher]
+opt-level = 3
+[profile.dev.package.ignore]
+opt-level = 3
+[profile.dev.package.globset]
+opt-level = 3

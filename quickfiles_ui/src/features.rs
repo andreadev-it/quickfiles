@@ -7,6 +7,8 @@ pub mod sidebar;
 pub mod relative_numbers;
 pub mod hidden_files;
 pub mod columns;
+pub mod fuzzy;
+pub mod file_picker;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);

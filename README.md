@@ -15,6 +15,7 @@ Wishlist and goals:
 - [ ] Move, copy, rename and delete (`d/p`, `y/p`, `r`, `<del>`)
 - [ ] Select files (`<space>`)
 - [ ] Search for files (`g/`)
+- [x] Fuzzy file picker (`<ctrl>-p`)
 - [x] Multiple tabs (`gt`, `gT`)
 - [ ] "Open with..." (`<alt><enter>`)
 - [ ] File previews

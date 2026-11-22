@@ -13,6 +13,7 @@ image = { version = "0.25.10", default-features = false }
 interprocess = "2.4.6"
 itertools = "0.14.0"
 log = "0.4.29"
+nucleo-matcher = "0.3.1"
 open = "5.3.3"
 quickfiles_core = { path = "../quickfiles_core" }
 regex = "1.13.1"

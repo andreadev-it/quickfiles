@@ -38,7 +38,48 @@ pub struct Config {
     /// Initial sort order of every new tab
     pub sort: SortOrder,
     pub delete_mode: DeleteMode,
+    pub file_picker: FilePickerConfig,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilePickerConfig {
+    /// Leave out what `.gitignore` and `.ignore` files exclude, like build folders
+    pub respect_ignore_files: bool,
+    /// Folders left out with all their content, wherever they are, by name or
+    /// glob pattern ("*.egg-info"). Setting it replaces the whole default list
+    pub excluded_folders: Vec<String>,
+    /// Stop looking for files after this many, so that opening the picker in a
+    /// huge folder (like the root of a disk) doesn't take forever
+    pub max_items: usize,
+}
+
+impl Default for FilePickerConfig {
+    fn default() -> Self {
+        Self {
+            respect_ignore_files: true,
+            excluded_folders: DEFAULT_EXCLUDED_FOLDERS.iter().map(|name| name.to_string()).collect(),
+            max_items: 200_000,
+        }
+    }
+}
+
+/// Folders that hold tools' data, caches or downloaded dependencies: almost
+/// never what one looks for, and often most of the files of a project.
+const DEFAULT_EXCLUDED_FOLDERS: &[&str] = &[
+    // Version control
+    ".git", ".hg", ".svn", ".jj",
+    // JavaScript
+    "node_modules", "bower_components", ".next", ".nuxt", ".svelte-kit", ".parcel-cache", ".turbo", ".yarn",
+    // Python
+    "__pycache__", ".venv", "venv", ".tox", ".nox", ".pytest_cache", ".mypy_cache", ".ruff_cache", "*.egg-info",
+    // Other languages and build tools
+    ".gradle", ".dart_tool", ".terraform", ".cargo", ".rustup",
+    // Editors and IDEs
+    ".idea", ".vs",
+    // System folders
+    "$RECYCLE.BIN", "System Volume Information", ".Trash", ".Trashes", ".cache",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -105,10 +146,10 @@ impl Default for SortOrder {
 
 impl Default for Config {
     fn default() -> Self {
-        
+
         let home = home_dir()
             .map(|path| path.to_string_lossy().into_owned());
-        
+
         Self {
             start_folder: home,
             relative_numbers: false,
@@ -120,6 +161,7 @@ impl Default for Config {
             selection: SelectionConfig::default(),
             sort: SortOrder::default(),
             delete_mode: DeleteMode::default(),
+            file_picker: FilePickerConfig::default(),
         }
     }
 }

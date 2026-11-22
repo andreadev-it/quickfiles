@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 use crate::devices::Device;
-use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError};
+use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
 
 /// Far above any real message: it only stops a corrupted length from
 /// allocating gigabytes.
@@ -84,6 +84,52 @@ pub enum Request {
         #[serde(with = "crate::paths::native")]
         path: PathBuf,
     },
+    /// The items of `root` and of all its subfolders, answered with
+    /// `Response::Walk` batches until one is `done`
+    Walk {
+        id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        root: PathBuf,
+        options: WalkOptions,
+    },
+    /// Stops answering the request `id`, like a walk whose items nobody waits for anymore
+    Cancel {
+        id: RequestId,
+    },
+}
+
+impl Request {
+    pub fn id(&self) -> RequestId {
+        match self {
+            Self::ListDir { id, .. } | Self::ListDevices { id } | Self::Move { id, .. } | Self::Copy { id, .. }
+            | Self::CreatePath { id, .. } | Self::Trash { id, .. } | Self::Delete { id, .. }
+            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
+            | Self::Cancel { id } => *id,
+        }
+    }
+
+    /// Whether answering may take long, like reading a whole tree of folders:
+    /// the daemon answers it apart, so the requests after it don't wait.
+    pub fn is_slow(&self) -> bool {
+        matches!(self, Self::Walk { .. })
+    }
+}
+
+impl Response {
+    pub fn id(&self) -> RequestId {
+        match self {
+            Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOp { id, .. }
+            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => *id,
+        }
+    }
+
+    /// Whether no other response to the same request follows.
+    pub fn is_last(&self) -> bool {
+        match self {
+            Self::Walk { result: Ok(batch), .. } => batch.done,
+            _ => true,
+        }
+    }
 }
 
 /// The daemon's answers, each with the id of the request it answers.
@@ -109,6 +155,11 @@ pub enum Response {
     Thumbnail {
         id: RequestId,
         result: Result<Thumbnail, ThumbnailError>,
+    },
+    /// One of the answers to a walk; an error is the last one
+    Walk {
+        id: RequestId,
+        result: Result<WalkBatch, LoadDirError>,
     },
 }
 

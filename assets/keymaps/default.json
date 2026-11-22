@@ -10,6 +10,7 @@
 {
     "Global": {
         "ctrl-t": "quickfiles::AddTab",
+        "ctrl-p": "quickfiles::OpenFilePicker",
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
         "ctrl-h": "quickfiles::ToggleHiddenFiles",

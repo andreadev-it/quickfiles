@@ -1,0 +1,325 @@
+//! A generic fuzzy picker: a query field over a list of items, filtered and
+//! sorted as the user types, from which one is chosen with Enter or a click.
+//!
+//! The picker owns what every picker shares: the query, the fuzzy matching
+//! (on a background thread), the current row, the keyboard and the layout.
+//! What changes from one picker to another goes in its `PickerDelegate`:
+//! the kind of items, the text they are matched by, how a row looks and
+//! what choosing an item does. The items are added with `add_items`, also
+//! a few at a time while they keep arriving (like the files a daemon is
+//! still looking for): the matches follow them, and the search works meanwhile.
+
+use std::ops::Range;
+use std::sync::Arc;
+use gpui::{AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
+use crate::colors;
+use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
+use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, fuzzy_match};
+
+pub const KEY_CONTEXT: &str = "Picker";
+
+/// Rows kept after matching: nobody scrolls further, and fewer rows match faster.
+const MAX_SHOWN: usize = 1000;
+/// Rows skipped by page up and page down.
+const PAGE_ROWS: usize = 10;
+const WIDTH: f32 = 560.0;
+/// Rows have a fixed height, so the list can be as tall as its rows, up to `MAX_LIST_ROWS`.
+const ROW_HEIGHT: f32 = 22.0;
+const MAX_LIST_ROWS: usize = 15;
+
+/// The picker is done, with an item chosen or not: whoever shows it closes it.
+pub struct PickerDismissed;
+
+/// What a picker is about. The picker calls it to match, show and choose its items.
+pub trait PickerDelegate: Sized + 'static {
+    type Item: 'static;
+
+    /// Shown before the query, like "Files".
+    fn title(&self) -> SharedString;
+
+    /// The text the query is matched against.
+    fn match_text(&self, item: &Self::Item) -> String;
+
+    /// Whether the texts are paths: matches right after a separator are preferred.
+    fn matches_paths(&self) -> bool {
+        false
+    }
+
+    /// The content of a row. `item_match.positions` are the indices of the
+    /// characters of `match_text` that matched, to highlight them (see
+    /// `highlighted_text`). The picker draws the row's background itself.
+    fn render_item(&self, item: &Self::Item, item_match: &FuzzyMatch, selected: bool, window: &mut Window, cx: &mut App) -> AnyElement;
+
+    /// The user chose `item`. The picker is dismissed right after.
+    fn confirm(&mut self, item: &Self::Item, window: &mut Window, cx: &mut App);
+}
+
+pub struct Picker<D: PickerDelegate> {
+    delegate: D,
+    query: Entity<TextInput>,
+    items: Vec<D::Item>,
+    /// The items' texts, one chunk for each `add_items`, shared with the
+    /// thread that matches them: adding items doesn't copy the previous ones
+    haystacks: Vec<Arc<Vec<Utf32String>>>,
+    results: FuzzyResults,
+    /// Row of `results.matches` under the cursor
+    selected: usize,
+    /// More items are coming
+    loading: bool,
+    error: Option<SharedString>,
+    /// Shown under the list, like a warning that some items are missing
+    note: Option<SharedString>,
+    scroll_handle: UniformListScrollHandle,
+    /// The match running, if any; dropping it drops a match no longer needed
+    matching: Option<Task<()>>,
+    /// Items arrived during the running match: match again when it ends
+    match_again: bool,
+    /// The query changed since the last match shown: the cursor goes back to the top
+    reset_cursor: bool,
+}
+
+impl<D: PickerDelegate> EventEmitter<PickerDismissed> for Picker<D> {}
+
+impl<D: PickerDelegate> Picker<D> {
+    /// A picker still waiting for its items, shown as loading until `finish_loading`.
+    pub fn new(delegate: D, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let query = cx.new(|cx| TextInput::new("", cx));
+        cx.subscribe(&query, |this, _, _: &TextChanged, cx| this.update_matches(true, cx)).detach();
+        cx.subscribe_in(&query, window, |this, _, SpecialKeyPressed(key), window, cx| match key {
+            SpecialKey::Enter | SpecialKey::ShiftEnter => this.confirm(window, cx),
+            SpecialKey::Escape => cx.emit(PickerDismissed),
+            SpecialKey::Tab => this.move_selection(1, cx),
+            SpecialKey::ShiftTab => this.move_selection(-1, cx),
+        }).detach();
+        Self {
+            delegate,
+            query,
+            items: Vec::new(),
+            haystacks: Vec::new(),
+            results: FuzzyResults::default(),
+            selected: 0,
+            loading: true,
+            error: None,
+            note: None,
+            scroll_handle: UniformListScrollHandle::new(),
+            matching: None,
+            match_again: false,
+            reset_cursor: true,
+        }
+    }
+
+    pub fn delegate(&self) -> &D {
+        &self.delegate
+    }
+
+    /// Adds items, matching them against the query typed so far.
+    pub fn add_items(&mut self, items: Vec<D::Item>, cx: &mut Context<Self>) {
+        if items.is_empty() {
+            return;
+        }
+        let texts = items.iter().map(|item| Utf32String::from(self.delegate.match_text(item))).collect();
+        self.haystacks.push(Arc::new(texts));
+        self.items.extend(items);
+        self.update_matches(false, cx);
+    }
+
+    /// No more items are coming.
+    pub fn finish_loading(&mut self, cx: &mut Context<Self>) {
+        self.loading = false;
+        cx.notify();
+    }
+
+    /// Shows `message` in place of the items, which stop coming.
+    pub fn set_error(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.error = Some(message.into());
+        self.loading = false;
+        cx.notify();
+    }
+
+    pub fn set_note(&mut self, note: Option<SharedString>, cx: &mut Context<Self>) {
+        self.note = note;
+        cx.notify();
+    }
+
+    /// Matches the items again. A new query replaces the running match and
+    /// starts from the first row. New items wait for the running match to
+    /// end, or a stream of them would keep replacing it before it shows
+    /// anything; they keep the cursor on its item, if it still matches.
+    fn update_matches(&mut self, query_changed: bool, cx: &mut Context<Self>) {
+        if query_changed {
+            self.reset_cursor = true;
+        } else if self.matching.is_some() {
+            self.match_again = true;
+            return;
+        }
+        self.match_again = false;
+        let query = self.query.read(cx).text().to_string();
+        let chunks = self.haystacks.clone();
+        let paths = self.delegate.matches_paths();
+        self.matching = Some(cx.spawn(async move |this, cx| {
+            let results = cx.background_spawn(async move {
+                let haystacks: Vec<&Utf32String> = chunks.iter().flat_map(|chunk| chunk.iter()).collect();
+                fuzzy_match(&query, &haystacks, MAX_SHOWN, paths)
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.matching = None;
+                let reset_cursor = std::mem::take(&mut this.reset_cursor);
+                let selected_item = (!reset_cursor).then(|| this.results.matches.get(this.selected).map(|m| m.index)).flatten();
+                this.results = results;
+                let row = selected_item.and_then(|item| this.results.matches.iter().position(|m| m.index == item));
+                this.selected = row.unwrap_or(0);
+                match row {
+                    Some(row) => this.scroll_handle.scroll_to_item(row, ScrollStrategy::Nearest),
+                    None => this.scroll_handle.scroll_to_item(0, ScrollStrategy::Top),
+                }
+                if this.match_again {
+                    this.update_matches(false, cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Moves the cursor by `rows` (up when negative), stopping at the ends.
+    fn move_selection(&mut self, rows: isize, cx: &mut Context<Self>) {
+        let Some(last) = self.results.matches.len().checked_sub(1) else { return };
+        self.selected = self.selected.saturating_add_signed(rows).min(last);
+        self.scroll_handle.scroll_to_item(self.selected, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_row(self.selected, window, cx);
+    }
+
+    fn confirm_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Enter before the items or the matches arrive does nothing
+        let Some(item) = self.results.matches.get(row).and_then(|m| self.items.get(m.index)) else {
+            return;
+        };
+        self.delegate.confirm(item, window, cx);
+        cx.emit(PickerDismissed);
+    }
+
+    // The text input leaves alone the arrows and the keys with ctrl, so they reach here
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = match event.keystroke.unparse(cx.platform_info().os).as_str() {
+            "up" | "ctrl-p" | "ctrl-k" => -1,
+            "down" | "ctrl-n" | "ctrl-j" => 1,
+            "pageup" => -(PAGE_ROWS as isize),
+            "pagedown" => PAGE_ROWS as isize,
+            _ => return,
+        };
+        self.move_selection(rows, cx);
+        cx.stop_propagation();
+    }
+
+    fn render_rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        range
+            .filter_map(|row| {
+                let item_match = self.results.matches.get(row)?;
+                let item = self.items.get(item_match.index)?;
+                let selected = row == self.selected;
+                let content = self.delegate.render_item(item, item_match, selected, window, cx);
+                Some(
+                    div()
+                        .id(row)
+                        .h(px(ROW_HEIGHT))
+                        .px_2()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .when(selected, |el| el.bg(colors::BACKGROUND_SELECTED))
+                        .when(!selected, |el| el.hover(|el| el.bg(colors::BACKGROUND_ACTIVE)))
+                        .on_click(cx.listener(move |this, _, window, cx| this.confirm_row(row, window, cx)))
+                        .child(div().flex_1().min_w_0().child(content))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    fn render_status(&self) -> Option<AnyElement> {
+        let message = |text: SharedString| div().px_2().py_1().text_color(colors::TEXT_MUTED).child(text);
+        if let Some(error) = &self.error {
+            return Some(message(error.clone()).text_color(colors::ERROR).into_any_element());
+        }
+        if !self.results.matches.is_empty() {
+            return None;
+        }
+        let text = match (self.loading, self.items.is_empty()) {
+            (true, true) => "Loading...",
+            (true, false) => "No matches yet",
+            (false, _) => "No matches",
+        };
+        Some(message(text.into()).into_any_element())
+    }
+}
+
+impl<D: PickerDelegate> Focusable for Picker<D> {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.query.focus_handle(cx)
+    }
+}
+
+impl<D: PickerDelegate> Render for Picker<D> {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A uniform list takes no height from its content
+        let list_height = ROW_HEIGHT * self.results.matches.len().min(MAX_LIST_ROWS) as f32;
+        let count = (!self.items.is_empty()).then(|| format!("{}/{}", self.results.total, self.items.len()));
+
+        div()
+            .key_context(KEY_CONTEXT)
+            .on_key_down(cx.listener(Self::key_down))
+            .w(px(WIDTH))
+            .flex()
+            .flex_col()
+            .bg(colors::BACKGROUND)
+            .border_1()
+            .border_color(colors::BORDER_COLOR)
+            .rounded_md()
+            .shadow_lg()
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .p_2()
+                    .border_b_1()
+                    .border_color(colors::BORDER_COLOR)
+                    .child(div().flex_none().font_weight(FontWeight::BOLD).child(self.delegate.title()))
+                    .child(div().flex_1().child(self.query.clone()))
+                    // The search already works on the items found so far
+                    .when(self.loading, |el| el.child(spinner("picker-loading")))
+                    .children(count.map(|count| div().flex_none().text_color(colors::TEXT_MUTED).child(count)))
+            )
+            .children(self.render_status())
+            .child(
+                uniform_list("picker-items", self.results.matches.len(), cx.processor(Self::render_rows))
+                    .track_scroll(&self.scroll_handle)
+                    .h(px(list_height))
+            )
+            .children(self.note.clone().map(|note| {
+                div()
+                    .px_2()
+                    .py_1()
+                    .border_t_1()
+                    .border_color(colors::BORDER_COLOR)
+                    .text_color(colors::WARNING)
+                    .child(note)
+            }))
+    }
+}
+
+/// `text` with the byte `ranges` drawn as matched characters.
+pub fn highlighted_text(text: impl Into<SharedString>, ranges: Vec<Range<usize>>) -> StyledText {
+    let style = HighlightStyle {
+        color: Some(colors::MATCH_BORDER),
+        font_weight: Some(FontWeight::BOLD),
+        ..Default::default()
+    };
+    StyledText::new(text).with_highlights(ranges.into_iter().map(|range| (range, style)))
+}

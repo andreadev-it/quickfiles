@@ -65,7 +65,14 @@ impl TabData {
     }
 
     /// Navigates to `path` selecting `selected`, or the remembered selection when `None`.
+    /// When `path` is already the tab's folder, only the selection changes.
     pub fn navigate_to_item(&mut self, path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
+        if path == self.path {
+            if selected.is_some() {
+                self.select(selected, cx);
+            }
+            return;
+        }
         self.history.push(path.clone());
         self.set_path(path, selected, cx);
     }

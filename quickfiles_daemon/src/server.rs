@@ -1,10 +1,11 @@
+use std::collections::HashMap;
 use std::io::{self, BufReader, ErrorKind};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
-use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, Stream, prelude::*};
-use quickfiles_core::protocol::{ProtocolError, Request, receive, send, socket_name};
+use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, SendHalf, Stream, prelude::*};
+use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
 use crate::handlers;
 
@@ -70,10 +71,16 @@ impl Drop for ConnectionGuard {
     }
 }
 
-/// Answers the requests of a client, one at a time, until it disconnects.
+/// Answers the requests of a client until it disconnects: one at a time,
+/// except the slow ones, each answered on its own thread until it ends or
+/// the client cancels it.
 fn serve_client(stream: Stream) {
-    let mut reader = BufReader::new(&stream);
-    let mut writer = &stream;
+    let (receiver, sender) = stream.split();
+    let mut reader = BufReader::new(receiver);
+    // Shared with the threads of the slow requests, so the answers don't mix
+    let writer = Arc::new(Mutex::new(sender));
+    // The slow requests still running, each with the flag that cancels it
+    let running: Arc<Mutex<HashMap<RequestId, Arc<AtomicBool>>>> = Arc::default();
     loop {
         let request: Request = match receive(&mut reader) {
             Ok(request) => request,
@@ -83,9 +90,37 @@ fn serve_client(stream: Stream) {
                 return;
             }
         };
-        if let Err(e) = send(&mut writer, &handlers::handle(request, &LocalFs)) {
-            log::error!("Could not answer a client: {e}");
+        if let Request::Cancel { id } = request {
+            if let Some(cancelled) = lock(&running).get(&id) {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        } else if request.is_slow() {
+            let (writer, running) = (writer.clone(), running.clone());
+            let id = request.id();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            lock(&running).insert(id, cancelled.clone());
+            thread::spawn(move || {
+                handlers::handle(request, &LocalFs, &|response| !cancelled.load(Ordering::Relaxed) && answer(&writer, response));
+                lock(&running).remove(&id);
+            });
+        } else if !handlers::handle(request, &LocalFs, &|response| answer(&writer, response)) {
             return;
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the answer was sent: when not, the client is gone.
+fn answer(writer: &Mutex<SendHalf>, response: Response) -> bool {
+    let mut writer = lock(writer);
+    match send(&mut *writer, &response) {
+        Ok(()) => true,
+        Err(e) => {
+            log::error!("Could not answer a client: {e}");
+            false
         }
     }
 }
@@ -94,7 +129,7 @@ fn serve_client(stream: Stream) {
 mod tests {
     use super::*;
     use interprocess::local_socket::{GenericNamespaced, ToNsName};
-    use quickfiles_core::protocol::Response;
+    use quickfiles_core::files::WalkOptions;
 
     fn test_name(test: &str) -> Name<'static> {
         format!("quickfiles-test-{}-{test}.sock", std::process::id())
@@ -132,6 +167,24 @@ mod tests {
         assert_eq!(id, 3);
         let names: Vec<_> = result.unwrap().iter().map(|item| item.file_name().into_owned()).collect();
         assert_eq!(names, ["child"]);
+
+        // A walk answers on its own thread, through the same connection
+        std::fs::write(folder.join("child/file.txt"), "").unwrap();
+        let options = WalkOptions { include_hidden: false, respect_ignore_files: true, excluded_folders: vec!["node_modules".into()], max_items: 100 };
+        send(&mut &stream, &Request::Walk { id: 4, root: folder.clone(), options }).unwrap();
+        let mut found = 0;
+        loop {
+            let Response::Walk { id, result } = receive(&mut &stream).unwrap() else {
+                panic!("expected a Walk response");
+            };
+            assert_eq!(id, 4);
+            let batch = result.unwrap();
+            found += batch.items.len();
+            if batch.done {
+                break;
+            }
+        }
+        assert_eq!(found, 2);
 
         drop(stream);
         server.join().unwrap().unwrap();
