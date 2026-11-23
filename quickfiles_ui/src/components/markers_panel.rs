@@ -34,7 +34,7 @@ impl Render for MarkersPanel {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::prelude::Context<Self>) -> impl gpui::prelude::IntoElement {
         let show_hints = self.config.read(cx).markers.always_show_hints || matches!(
             self.input_state.read(cx).pending_operator(),
-            Some(Operator::GoToMarker | Operator::DeleteMarker)
+            Some(Operator::SetMarker | Operator::GoToMarker | Operator::DeleteMarker)
         );
         let rows = self.markers.read(cx).iter().map(|marker| {
             let letter = marker.letter;
