@@ -1,6 +1,6 @@
 //! The file picker (`ctrl-p`): finds a file or folder anywhere under the
-//! current folder by fuzzy matching its path, then shows it selected in
-//! the folder that contains it.
+//! current folder by fuzzy matching its path, then opens the folder, or
+//! shows the file selected in the folder that contains it.
 
 use std::path::{MAIN_SEPARATOR, PathBuf};
 use gpui::{AnyElement, App, AppContext, Entity, FontWeight, ParentElement, SharedString, Styled, Window, actions, div, prelude::*, px};
@@ -75,9 +75,14 @@ impl PickerDelegate for FilePicker {
             .into_any_element()
     }
 
-    /// Opens the folder containing the item, with the item as the current one.
+    /// Opens a folder on its first item, or the folder containing a file with
+    /// the file as the current one.
     fn confirm(&mut self, item: &WalkedItem, _: &mut Window, cx: &mut App) {
         let path = self.root.join(&item.relative_path);
+        if item.is_dir() {
+            self.tab.update(cx, |tab, cx| tab.navigate_to_first_item(path, cx));
+            return;
+        }
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return };
         let (folder, name) = (folder.to_path_buf(), name.to_string_lossy().into_owned());
         self.tab.update(cx, |tab, cx| tab.navigate_to_item(folder, Some(name), cx));

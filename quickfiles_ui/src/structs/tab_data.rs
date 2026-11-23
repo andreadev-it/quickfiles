@@ -77,6 +77,15 @@ impl TabData {
         self.set_path(path, selected, cx);
     }
 
+    /// Navigates to `path` with its first item selected, not the remembered one.
+    pub fn navigate_to_first_item(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if path == self.path {
+            return;
+        }
+        self.history.push(path.clone());
+        self.show_path(path, None, cx);
+    }
+
     /// Goes back `count` entries in the jump list (as far as possible),
     /// restoring the last known selection.
     pub fn jump_back(&mut self, count: usize, cx: &mut Context<Self>) {
@@ -106,9 +115,15 @@ impl TabData {
     /// Sets the path and emits a single `PathChanged`. The selection is the given
     /// one or, when missing, the one remembered for the new path.
     fn set_path(&mut self, new_path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
-        self.selected = selected.or_else(|| {
+        let selected = selected.or_else(|| {
             self.history.path_cache_entry(&new_path).and_then(|entry| entry.selected.clone())
         });
+        self.show_path(new_path, selected, cx);
+    }
+
+    /// Like `set_path`, but `None` selects the first item.
+    fn show_path(&mut self, new_path: PathBuf, selected: Option<String>, cx: &mut Context<Self>) {
+        self.selected = selected;
         self.path = new_path;
         cx.emit(TabEvent::PathChanged);
         cx.notify();
