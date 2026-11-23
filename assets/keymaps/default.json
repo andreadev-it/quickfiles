@@ -29,6 +29,7 @@
         "k": "current_folder::SelectPrev",
         "up": "current_folder::SelectPrev",
         "h": "current_folder::GoToParent",
+        "0": "current_folder::GoToRoot",
         "l": "current_folder::Enter",
         "enter": "current_folder::Enter",
         "ctrl-o": "current_folder::JumpBack",

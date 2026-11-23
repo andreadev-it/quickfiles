@@ -18,7 +18,7 @@ use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
 use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
-actions!(current_folder, [Enter, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create]);
+actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -349,6 +349,16 @@ impl CurrentFolder {
             let ancestor = tab.path().ancestors().skip(1).take(action.count).last().map(|p| p.to_path_buf());
             if let Some(ancestor) = ancestor {
                 tab.navigate_to(ancestor, cx);
+            }
+        });
+    }
+
+    /// Goes to the root of the current device, like `/` or `D:\`.
+    fn go_root(&mut self, _: &GoToRoot, _: &mut Window, cx: &mut Context<Self>) {
+        self.tab.update(cx, |tab, cx| {
+            let path = tab.path();
+            if let Some(root) = path.ancestors().last().filter(|root| *root != path) {
+                tab.navigate_to(root.to_path_buf(), cx);
             }
         });
     }
@@ -912,6 +922,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::go_top))
             .on_action(cx.listener(Self::go_bottom))
             .on_action(cx.listener(Self::go_parent))
+            .on_action(cx.listener(Self::go_root))
             .on_action(cx.listener(Self::scroll_half_page_down))
             .on_action(cx.listener(Self::scroll_half_page_up))
             .on_action(cx.listener(Self::enter))
