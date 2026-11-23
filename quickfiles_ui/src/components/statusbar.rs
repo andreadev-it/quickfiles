@@ -1,10 +1,12 @@
 use std::path::PathBuf;
 use gpui::{AsyncApp, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, WeakEntity, Window, div};
+use quickfiles_core::config::SortOrder;
 use quickfiles_core::files::{ItemDetails, QuickItem};
-use crate::colors;
+use crate::structs::{Theme, ThemeExtension};
+use crate::components::icon;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::daemon;
-use crate::features::files::{format_date, format_mode, format_size};
+use crate::features::files::{format_date, format_mode, format_size, sort_key_icon};
 
 pub struct StatusBar {
     cur_folder: Entity<CurrentFolder>,
@@ -49,6 +51,7 @@ impl StatusBar {
 
 impl Render for StatusBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         let cur_folder = self.cur_folder.read(cx);
         let item_count = cur_folder.item_count(cx).map(|count| match count {
             1 => "1 item".to_string(),
@@ -57,6 +60,7 @@ impl Render for StatusBar {
         let selection_count = Some(cur_folder.selection_count(cx))
             .filter(|count| *count > 0)
             .map(|count| format!("{count} selected"));
+        let sort = cur_folder.sort_order(cx);
         let selected_item = cur_folder.selected_item(cx);
         let details = self.details.as_ref();
         let mode = details.and_then(|details| details.mode).map(format_mode);
@@ -74,13 +78,15 @@ impl Render for StatusBar {
             .flex_row()
             .justify_between()
             .border_t_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .px_1()
             .child(
                 div()
                     .flex()
                     .flex_row()
+                    .items_center()
                     .gap_3()
+                    .child(sort_indicator(sort, &theme))
                     .children(size)
                     .children(modified)
                     .children(mode)
@@ -95,4 +101,16 @@ impl Render for StatusBar {
                     .children(item_count)
             )
     }
+}
+
+fn sort_indicator(sort: SortOrder, theme: &Theme) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .border_r_1()
+        .px_2()
+        .border_color(theme.border)
+        .child(icon(sort_key_icon(sort.key)))
+        .child(icon(if sort.descending { "arrow-down" } else { "arrow-up" }))
 }

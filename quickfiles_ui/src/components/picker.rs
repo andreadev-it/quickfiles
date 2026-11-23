@@ -12,7 +12,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 use gpui::{AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
-use crate::colors;
+use crate::structs::{Theme, ThemeExtension};
 use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
 use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, fuzzy_match};
 
@@ -215,6 +215,7 @@ impl<D: PickerDelegate> Picker<D> {
     }
 
     fn render_rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = *cx.theme();
         range
             .filter_map(|row| {
                 let item_match = self.results.matches.get(row)?;
@@ -230,8 +231,8 @@ impl<D: PickerDelegate> Picker<D> {
                         .flex()
                         .items_center()
                         .cursor_pointer()
-                        .when(selected, |el| el.bg(colors::BACKGROUND_SELECTED))
-                        .when(!selected, |el| el.hover(|el| el.bg(colors::BACKGROUND_ACTIVE)))
+                        .when(selected, |el| el.bg(theme.selected_background))
+                        .when(!selected, |el| el.hover(|el| el.bg(theme.hover_background)))
                         .on_click(cx.listener(move |this, _, window, cx| this.confirm_row(row, window, cx)))
                         .child(div().flex_1().min_w_0().child(content))
                         .into_any_element(),
@@ -240,10 +241,10 @@ impl<D: PickerDelegate> Picker<D> {
             .collect()
     }
 
-    fn render_status(&self) -> Option<AnyElement> {
-        let message = |text: SharedString| div().px_2().py_1().text_color(colors::TEXT_MUTED).child(text);
+    fn render_status(&self, theme: &Theme) -> Option<AnyElement> {
+        let message = |text: SharedString| div().px_2().py_1().text_color(theme.text_muted).child(text);
         if let Some(error) = &self.error {
-            return Some(message(error.clone()).text_color(colors::ERROR).into_any_element());
+            return Some(message(error.clone()).text_color(theme.error).into_any_element());
         }
         if !self.results.matches.is_empty() {
             return None;
@@ -265,6 +266,7 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
 
 impl<D: PickerDelegate> Render for Picker<D> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         // A uniform list takes no height from its content
         let list_height = ROW_HEIGHT * self.results.matches.len().min(MAX_LIST_ROWS) as f32;
         let count = (!self.items.is_empty()).then(|| format!("{}/{}", self.results.total, self.items.len()));
@@ -275,9 +277,9 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .w(px(WIDTH))
             .flex()
             .flex_col()
-            .bg(colors::BACKGROUND)
+            .bg(theme.background)
             .border_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .rounded_md()
             .shadow_lg()
             .overflow_hidden()
@@ -289,14 +291,14 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .gap_2()
                     .p_2()
                     .border_b_1()
-                    .border_color(colors::BORDER_COLOR)
+                    .border_color(theme.border)
                     .child(div().flex_none().font_weight(FontWeight::BOLD).child(self.delegate.title()))
                     .child(div().flex_1().child(self.query.clone()))
                     // The search already works on the items found so far
                     .when(self.loading, |el| el.child(spinner("picker-loading")))
-                    .children(count.map(|count| div().flex_none().text_color(colors::TEXT_MUTED).child(count)))
+                    .children(count.map(|count| div().flex_none().text_color(theme.text_muted).child(count)))
             )
-            .children(self.render_status())
+            .children(self.render_status(&theme))
             .child(
                 uniform_list("picker-items", self.results.matches.len(), cx.processor(Self::render_rows))
                     .track_scroll(&self.scroll_handle)
@@ -307,17 +309,17 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .px_2()
                     .py_1()
                     .border_t_1()
-                    .border_color(colors::BORDER_COLOR)
-                    .text_color(colors::WARNING)
+                    .border_color(theme.border)
+                    .text_color(theme.warning)
                     .child(note)
             }))
     }
 }
 
 /// `text` with the byte `ranges` drawn as matched characters.
-pub fn highlighted_text(text: impl Into<SharedString>, ranges: Vec<Range<usize>>) -> StyledText {
+pub fn highlighted_text(text: impl Into<SharedString>, ranges: Vec<Range<usize>>, cx: &App) -> StyledText {
     let style = HighlightStyle {
-        color: Some(colors::MATCH_BORDER),
+        color: Some(cx.theme().match_border),
         font_weight: Some(FontWeight::BOLD),
         ..Default::default()
     };

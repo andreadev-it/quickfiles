@@ -1,6 +1,6 @@
 use gpui::{Context, FileDragPaths, IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, px};
 
-use crate::colors;
+use crate::structs::ThemeExtension;
 
 /// What follows the cursor while items are dragged inside the window:
 /// outside it, the system shows its own.
@@ -15,7 +15,8 @@ pub struct DragPreview {
 const CURSOR_GAP: Pixels = px(12.0);
 
 impl Render for DragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         div()
             .pl(self.cursor_offset.x + CURSOR_GAP)
             .pt(self.cursor_offset.y + CURSOR_GAP)
@@ -24,11 +25,11 @@ impl Render for DragPreview {
                     .px_2()
                     .max_w(px(100.0))
                     .text_ellipsis()
-                    .bg(colors::BACKGROUND_ALT)
+                    .bg(theme.panel_background)
                     .rounded_sm()
                     .border_1()
-                    .border_color(colors::BORDER_COLOR)
-                    .text_color(colors::TEXT)
+                    .border_color(theme.border)
+                    .text_color(theme.text)
                     .text_size(px(12.0))
                     .whitespace_nowrap()
                     .child(self.label.clone())

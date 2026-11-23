@@ -34,6 +34,16 @@ fn compare_by_key(a: &QuickItem, b: &QuickItem, key: SortKey) -> Ordering {
     }
 }
 
+pub fn sort_key_icon(key: SortKey) -> &'static str {
+    match key {
+        SortKey::Name => "text-aa",
+        SortKey::Size => "scales",
+        SortKey::Modified => "calendar",
+        SortKey::Created => "calendar-plus",
+        SortKey::Extension => "brackets-curly",
+    }
+}
+
 /// A size in bytes for people: "512 B", "1.5 KB", "3.2 GB", in powers of 1024.
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];

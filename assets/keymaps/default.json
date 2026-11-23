@@ -11,6 +11,7 @@
     "Global": {
         "ctrl-t": "quickfiles::AddTab",
         "ctrl-p": "quickfiles::OpenFilePicker",
+        "ctrl-k ctrl-t": "quickfiles::OpenThemePicker",
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
         "ctrl-h": "quickfiles::ToggleHiddenFiles",

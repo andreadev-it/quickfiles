@@ -2,7 +2,7 @@ use gpui::{Context, Entity, InteractiveElement, IntoElement, MouseButton, Parent
 
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::{KeyHint, ProgressBar, SidebarSection, icon};
 use crate::features::devices::{device_icon, device_key, navigate_to_device};
 use crate::input::{self, InputState, Operator};
@@ -29,6 +29,7 @@ impl DevicesPanel {
 
 impl Render for DevicesPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         // Devices are chosen with the marker keys, so the hints follow the markers
         let show_hints = self.config.read(cx).markers.always_show_hints || matches!(
             self.input_state.read(cx).pending_operator(),
@@ -38,7 +39,7 @@ impl Render for DevicesPanel {
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
                 .id(("device", index))
-                .hover(|div| div.bg(colors::BACKGROUND_ACTIVE))
+                .hover(|div| div.bg(theme.hover_background))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| navigate_to_device(index, cx))
                 .flex()
                 .flex_col()

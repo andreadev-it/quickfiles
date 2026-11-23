@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use gpui::{App, rems, ElementId, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::{EventHandler, icon};
 
 /// A small button with an icon, faded while it is off.
@@ -24,7 +24,8 @@ impl ToggleButton {
 }
 
 impl RenderOnce for ToggleButton {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         let on_click = self.on_click;
         div()
             .id(self.id)
@@ -33,7 +34,7 @@ impl RenderOnce for ToggleButton {
             .p_1()
             .rounded_sm()
             .opacity(if self.active { 1.0 } else { 0.4 })
-            .hover(|el| el.bg(colors::BACKGROUND_ACTIVE))
+            .hover(|el| el.bg(theme.hover_background))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 if let Some(handler) = &on_click {
                     handler((), window, cx);

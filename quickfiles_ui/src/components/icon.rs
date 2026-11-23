@@ -1,11 +1,12 @@
 use gpui::{App, Hsla, IntoElement, Radians, Rems, RenderOnce, SharedString, Styled, Transformation, Window, radians, rems, svg};
-use crate::{assets::Assets, colors};
+use crate::{assets::Assets, structs::ThemeExtension};
 
 /// An icon of `assets/icons`, by file name without extension, drawn in one color.
 #[derive(IntoElement)]
 pub struct Icon {
     name: SharedString,
-    color: Hsla,
+    /// `None` draws it in the theme's text color
+    color: Option<Hsla>,
     size: Rems,
     rotation: Radians,
 }
@@ -14,14 +15,14 @@ impl Icon {
     pub fn new(name: impl Into<SharedString>) -> Self {
         Self {
             name: name.into(),
-            color: colors::TEXT,
+            color: None,
             size: rems(0.85),
             rotation: radians(0.0)
         }
     }
 
     pub fn color(mut self, color: Hsla) -> Self {
-        self.color = color;
+        self.color = Some(color);
         self
     }
 
@@ -37,14 +38,14 @@ impl Icon {
 }
 
 impl RenderOnce for Icon {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         svg()
             .path(icon_path(&self.name))
             .flex_none()
             .size(self.size)
             .with_transformation(Transformation::rotate(self.rotation))
             // An svg takes no color from its parents
-            .text_color(self.color)
+            .text_color(self.color.unwrap_or(cx.theme().text))
     }
 }
 

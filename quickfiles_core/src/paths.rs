@@ -7,6 +7,11 @@ pub fn config_dir() -> Option<PathBuf> {
     ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| dirs.config_dir().to_path_buf())
 }
 
+/// Folder of the color themes, one JSON file each, inside the configuration folder.
+pub fn themes_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("themes"))
+}
+
 /// Folder of the data the application keeps over time (markers), as typical
 /// for the operating system: on Linux `~/.local/share/quickfiles`.
 /// `None` when the system doesn't provide one.

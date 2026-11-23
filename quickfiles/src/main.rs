@@ -1,12 +1,12 @@
 use std::path::{self, PathBuf};
-use clap::Parser;
+use clap::{Parser, Subcommand, ValueEnum};
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size, Focusable};
 use quickfiles_ui::{daemon, features};
 use quickfiles_ui::input;
 use quickfiles_ui::assets::Assets;
 use quickfiles_ui::components::AppRoot;
 use quickfiles_ui::features::tabs::TabExtension;
-use quickfiles_ui::structs::{AppState, Toast};
+use quickfiles_ui::structs::{AppState, Theme, Toast};
 use quickfiles_ui::features::toasts::ToastExtension;
 use quickfiles_core::config::Config;
 use quickfiles_core::paths::expand_home;
@@ -21,6 +21,36 @@ struct Args {
     /// Runs the daemon instead of the UI; the UI starts it when needed
     #[arg(long, hide = true)]
     daemon: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Prints JSON values for the default configuration files (theme/config)
+    Default { file: DefaultFile },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DefaultFile {
+    /// The configuration, config.json
+    Config,
+    /// A color theme, for the themes folder
+    Theme,
+}
+
+fn print_default(file: DefaultFile) {
+    let json = match file {
+        DefaultFile::Config => Config::default().to_json(),
+        DefaultFile::Theme => Theme::default().to_json(),
+    };
+    match json {
+        Ok(json) => println!("{json}"),
+        Err(e) => {
+            eprintln!("Could not write the default JSON: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn main() {
@@ -33,6 +63,11 @@ fn main() {
             log::error!("The daemon stopped: {e}");
             std::process::exit(1);
         }
+        return;
+    }
+
+    if let Some(Command::Default { file }) = args.command {
+        print_default(file);
         return;
     }
     
@@ -54,6 +89,7 @@ fn main() {
                 cx.toast(Toast::warning("The configuration has problems: using the default one").details(e.to_string()).persistent());
                 Config::default()
             });
+            features::themes::init(config.theme.as_deref(), cx);
             let folder = folder.unwrap_or_else(|| config.start_folder());
             let app_state = AppState::new(config, folder, cx);
             cx.set_global(app_state);

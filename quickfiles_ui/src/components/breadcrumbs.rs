@@ -2,7 +2,7 @@ use std::{path::{Path, PathBuf}, sync::Arc};
 use gpui::{App, Div, prelude::FluentBuilder, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px};
 use itertools::Itertools;
 use quickfiles_core::devices::{Device, DeviceKind};
-use crate::{colors, components::{EventHandler, crumb::crumb}};
+use crate::{components::{EventHandler, crumb::crumb}, structs::ThemeExtension};
 use crate::features::devices::{device_containing, device_icon};
 
 #[derive(Clone, Debug)]
@@ -45,13 +45,14 @@ impl Breadcrumbs {
 }
 
 impl RenderOnce for Breadcrumbs {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         let seps: Vec<Div> = (1..self.crumbs.len()).map(|_| div().child("/".to_string())).collect();
         self.div
             .flex()
             .flex_row()
             .p_1()
-            .bg(colors::BACKGROUND_ALT)
+            .bg(theme.panel_background)
             .child(
                 div()
                     .id("breadcrumbs_inner")

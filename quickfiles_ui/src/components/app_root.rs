@@ -1,6 +1,7 @@
 use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
-use crate::{colors, components::{PickerDismissed, Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension}};
+use crate::{components::{PickerDismissed, Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
+use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
@@ -90,6 +91,11 @@ impl AppRoot {
         self.show_modal(picker, window, cx);
     }
 
+    fn open_theme_picker(&mut self, _: &OpenThemePicker, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = new_theme_picker(window, cx);
+        self.show_modal(picker, window, cx);
+    }
+
     /// The modal near the top, over a backdrop that dismisses it when clicked.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -137,18 +143,20 @@ impl AppRoot {
 
 impl Render for AppRoot {
     fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         let state = cx.state();
         
         div()
             .id("app")
             .on_action(cx.listener(Self::open_file_picker))
+            .on_action(cx.listener(Self::open_theme_picker))
             .relative()
             .flex()
             .flex_col()
             .w_full()
             .h_full()
-            .bg(colors::BACKGROUND)
-            .text_color(colors::TEXT)
+            .bg(theme.background)
+            .text_color(theme.text)
             .text_size(px(12.0))
             .child(
                 div()
@@ -163,7 +171,7 @@ impl Render for AppRoot {
                             .flex_grow(1.0)
                             .relative()
                             .border_t_1()
-                            .border_color(colors::BORDER_COLOR)
+                            .border_color(theme.border)
                             .child(
                                 tab_list("tablist", *state.curtab.read(cx), state.tabs.clone())
                                     .on_tab_clicked(|evt, _, app| {

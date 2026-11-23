@@ -1,6 +1,6 @@
 use gpui::{App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div};
 
-use crate::colors;
+use crate::structs::ThemeExtension;
 
 /// A key or key sequence ("a", "gt", "ctrl-o"), shown only when `visible`.
 /// When hidden it keeps its space, so the elements around it don't move.
@@ -17,15 +17,16 @@ impl KeyHint {
 }
 
 impl RenderOnce for KeyHint {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         div()
             .flex_none()
             .whitespace_nowrap()
             .px_1()
-            .bg(colors::BACKGROUND_ALT)
+            .bg(theme.panel_background)
             .rounded_sm()
             .border_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .opacity(if self.visible { 1.0 } else { 0.0 })
             .child(self.key)
     }

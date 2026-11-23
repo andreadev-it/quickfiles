@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 use gpui::{App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, ShapedLine, Render, SharedString, Styled, Task, Window, div, prelude::*, px, rems};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::input::TEXT_INPUT_CONTEXT;
 
 const WORD_SEPARATORS: &[char] = &[' ', ',', '.', '-', ':', '_'];
@@ -216,6 +216,7 @@ impl Focusable for TextInput {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         let show_cursor = self.cursor_visible && self.focus_handle.is_focused(window);
         // The cursor is drawn over the text, so it doesn't move the letters
         let shaped = self.shape(window);
@@ -232,9 +233,9 @@ impl Render for TextInput {
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .px_1()
-            .bg(colors::BACKGROUND_ALT)
+            .bg(theme.panel_background)
             .border_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .on_children_prepainted({
                 let text_left = self.text_left.clone();
                 move |bounds, _, _| {
@@ -253,7 +254,7 @@ impl Render for TextInput {
                             .left(selection_x.start)
                             .w(selection_x.end - selection_x.start)
                             .h(line_height)
-                            .bg(colors::BACKGROUND_SELECTED)
+                            .bg(theme.selected_background)
                     ))
                     .child(SharedString::from(self.text.clone()))
                     .when(show_cursor, |el| el.child(
@@ -263,7 +264,7 @@ impl Render for TextInput {
                             .top((line_height - cursor_height) / 2.)
                             .w(px(2.))
                             .h(cursor_height)
-                            .bg(colors::CURSOR)
+                            .bg(theme.cursor)
                     ))
             )
     }

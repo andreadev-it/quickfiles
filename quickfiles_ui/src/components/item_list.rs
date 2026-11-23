@@ -7,7 +7,7 @@ use gpui::{App, ElementId, ExternalDragPayload, ExternalPaths, FileDragPaths, Sh
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::components::{EventHandler, TextInput, drag_preview};
 use crate::components::item::{Item, item};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::features::files::{format_date, format_size};
 use crate::features::filter::Matcher;
 use crate::structs::{Clipboard, ClipboardOperation};
@@ -134,6 +134,7 @@ impl ItemList {
 
 impl RenderOnce for ItemList {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         let items = self.items.read(cx).clone();
         let item_count = items.len();
         let items = Arc::new(items);
@@ -182,11 +183,11 @@ impl RenderOnce for ItemList {
 
                     // The selection shows over the clipboard, when an item is in both
                     let marked_bg = if selection.contains(&item_clone.path) {
-                        Some(colors::BACKGROUND_SELECTED)
+                        Some(theme.selected_background)
                     } else {
                         match clipboard.as_ref().and_then(|clipboard| clipboard.operation_on(&item_clone.path)) {
-                            Some(ClipboardOperation::Cut) => Some(colors::BACKGROUND_CUT),
-                            Some(ClipboardOperation::Copy) => Some(colors::BACKGROUND_COPIED),
+                            Some(ClipboardOperation::Cut) => Some(theme.cut_background),
+                            Some(ClipboardOperation::Copy) => Some(theme.copied_background),
                             None => None,
                         }
                     };
@@ -209,10 +210,10 @@ impl RenderOnce for ItemList {
                         .date(show_date.then(|| item_clone.modified.map(format_date).unwrap_or_default().into()))
                         .highlights(highlight.as_ref().map(|matcher| matcher.ranges(&item_clone.file_name())).unwrap_or_default())
                         .map(|i| match (marked_bg, is_current) {
-                            (Some(bg), true) => i.bg(under_cursor(bg)).border_color(colors::BORDER_COLOR),
-                            (Some(bg), false) => i.bg(bg).border_color(colors::BORDER_COLOR),
-                            (None, true) => i.bg(colors::BACKGROUND_ACTIVE),
-                            (None, false) => i.hover(|i| i.bg(colors::BACKGROUND_ACTIVE)),
+                            (Some(bg), true) => i.bg(under_cursor(bg)).border_color(theme.border),
+                            (Some(bg), false) => i.bg(bg).border_color(theme.border),
+                            (None, true) => i.bg(theme.hover_background),
+                            (None, false) => i.hover(|i| i.bg(theme.hover_background)),
                         })
                         .when_some(number_origin, |i, origin| {
                             let number = if idx == origin { idx + 1 } else { idx.abs_diff(origin) };
@@ -266,8 +267,8 @@ fn report_drag_hover(row: Item, folder: Option<PathBuf>, handler: EventHandler<O
 fn receive_into_folder(row: Item, folder: PathBuf, handler: EventHandler<FolderDropEvent>) -> Item {
     let (can_drop_folder, internal_folder, external_folder) = (folder.clone(), folder.clone(), folder);
     let external_handler = handler.clone();
-    row.drag_over::<FileDragPaths>(|style, _, _, _| style.border_color(colors::CURSOR))
-        .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(colors::CURSOR))
+    row.drag_over::<FileDragPaths>(|style, _, _, cx| style.border_color(cx.theme().cursor))
+        .drag_over::<ExternalPaths>(|style, _, _, cx| style.border_color(cx.theme().cursor))
         .can_drop(move |value, _, _| match value.downcast_ref::<FileDragPaths>() {
             Some(paths) => paths.entries().iter().all(|(path, _)| *path != can_drop_folder),
             None => value.is::<ExternalPaths>(),

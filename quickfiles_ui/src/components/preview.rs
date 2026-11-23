@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use gpui::{App, Entity, EventEmitter, FontWeight, ObjectFit, Render, RenderImage, Subscription, Task, UniformListScrollHandle, Window, div, img, prelude::*, px};
 use image::{Frame, RgbaImage};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::daemon;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::spinner;
@@ -123,6 +123,7 @@ impl FolderPanel for Preview {
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         let panel = div()
             .flex()
             .flex_col()
@@ -137,7 +138,7 @@ impl Render for Preview {
             Some(Err(ThumbnailError::UnsupportedFormat)) | None => {}
             Some(Err(error)) => return panel.child(
                 div()
-                    .bg(colors::BACKGROUND_MARK)
+                    .bg(theme.marker_background)
                     .child(error.to_string())
             ),
             Some(Ok(image)) => return panel.child(
@@ -156,7 +157,7 @@ impl Render for Preview {
                 if let Some(error) = folder.error() {
                     return panel.child(
                         div()
-                            .bg(colors::BACKGROUND_MARK)
+                            .bg(theme.marker_background)
                             .child(error.to_string())
                     );
                 }

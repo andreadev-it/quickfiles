@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use gpui::{Entity, EventEmitter, InteractiveElement, MouseButton, ParentElement, Render, Styled, div, prelude::FluentBuilder};
 
 use quickfiles_core::config::Config;
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::{KeyHint, SidebarSection, icon, icon_exists};
 use crate::features::markers::navigate_to_marker;
 use crate::features::transfer::{ItemsDropped, receive_drops};
@@ -32,6 +32,7 @@ impl MarkersPanel {
 
 impl Render for MarkersPanel {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::prelude::Context<Self>) -> impl gpui::prelude::IntoElement {
+        let theme = *cx.theme();
         let show_hints = self.config.read(cx).markers.always_show_hints || matches!(
             self.input_state.read(cx).pending_operator(),
             Some(Operator::SetMarker | Operator::GoToMarker | Operator::DeleteMarker)
@@ -44,7 +45,7 @@ impl Render for MarkersPanel {
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
                 .id(("marker", letter as u64))
-                .hover(|div| div.bg(colors::BACKGROUND_ACTIVE))
+                .hover(|div| div.bg(theme.hover_background))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| navigate_to_marker(letter, cx))
                 .flex()
                 .flex_row()

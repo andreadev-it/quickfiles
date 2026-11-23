@@ -1,7 +1,7 @@
 use std::ops::Range;
 use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Rems, SharedString, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
-use crate::colors;
+use crate::structs::{Theme, ThemeExtension};
 use crate::components::{TextInput, icon};
 
 #[derive(IntoElement)]
@@ -69,10 +69,11 @@ impl InteractiveElement for Item {
 }
 
 impl RenderOnce for Item {
-    fn render(self, _: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let theme = *cx.theme();
         self.div
             .when(self.entry.item_type == ItemType::Directory, 
-                |d| d.text_color(colors::TEXT_COLOR_DIR)
+                |d| d.text_color(theme.folder_text)
                     .font_weight(FontWeight::BOLD)
             )
             // Every row has a border, so that the ones that show it keep the same height
@@ -89,13 +90,13 @@ impl RenderOnce for Item {
                     // An approximation of the width of a digit
                     .w(rems(0.6 * digits as f32))
                     .text_right()
-                    .text_color(colors::TEXT_MUTED)
+                    .text_color(theme.text_muted)
                     .font_weight(FontWeight::NORMAL)
                     .children(number.map(|number| number.to_string()))
             ))
             .map(|d| {
                 let is_dir = self.entry.is_dir();
-                let color = if is_dir { colors::TEXT_COLOR_DIR } else { colors::TEXT };
+                let color = if is_dir { theme.folder_text } else { theme.text };
                 d.child(icon(if is_dir { "folder" } else { "file" }).color(color))
             })
             // Long names are cut, so the row stays one line and the columns stay visible
@@ -103,8 +104,8 @@ impl RenderOnce for Item {
                 Some(input) => d.child(input),
                 None => d.child(name_with_highlights(self.entry.file_name().into_owned(), self.highlights)),
             }))
-            .when_some(self.size, |d, size| d.child(column(size, rems(5.))))
-            .when_some(self.date, |d, date| d.child(column(date, rems(8.5))))
+            .when_some(self.size, |d, size| d.child(column(size, rems(5.), &theme)))
+            .when_some(self.date, |d, date| d.child(column(date, rems(8.5), &theme)))
     }
 }
 
@@ -120,12 +121,12 @@ pub fn item(id: impl Into<ElementId>, entry: QuickItem) -> Item {
     }
 }
 
-fn column(text: SharedString, width: Rems) -> impl IntoElement {
+fn column(text: SharedString, width: Rems, theme: &Theme) -> impl IntoElement {
     div()
         .flex_none()
         .w(width)
         .text_right()
-        .text_color(colors::TEXT_MUTED)
+        .text_color(theme.text_muted)
         .font_weight(FontWeight::NORMAL)
         .child(text)
 }
@@ -134,7 +135,7 @@ fn column(text: SharedString, width: Rems) -> impl IntoElement {
 fn name_with_highlights(name: String, highlights: Vec<Range<usize>>) -> impl IntoElement {
     let outlines = (!highlights.is_empty()).then(|| {
         let name = name.clone();
-        canvas(|_, _, _| {}, move |bounds, _, window, _| {
+        canvas(|_, _, _| {}, move |bounds, _, window, cx| {
             // Painted inside the row, so this is the style the name is drawn with
             let text_style = window.text_style();
             let font_size = text_style.font_size.to_pixels(window.rem_size());
@@ -144,7 +145,7 @@ fn name_with_highlights(name: String, highlights: Vec<Range<usize>>) -> impl Int
                 let start = shaped.x_for_index(range.start);
                 let end = shaped.x_for_index(range.end);
                 let rect = Bounds::new(point(bounds.left() + start, bounds.top()), size(end - start, bounds.size.height));
-                window.paint_quad(outline(rect, colors::MATCH_BORDER, BorderStyle::Solid));
+                window.paint_quad(outline(rect, cx.theme().match_border, BorderStyle::Solid));
             }
         })
         .absolute()

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use gpui::{App, AsyncApp, ExternalPaths, FileDragPaths, InteractiveElement, Styled, Window};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::daemon;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::structs::{ClipboardOperation, StateExtension};
@@ -27,8 +27,8 @@ pub fn receive_drops<E: InteractiveElement + Styled>(panel: E, on_drop: impl Fn(
     let on_drop = Rc::new(on_drop);
     let on_external_drop = on_drop.clone();
     panel
-        .drag_over::<FileDragPaths>(|style, _, _, _| style.bg(colors::BACKGROUND_ACTIVE))
-        .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(colors::BACKGROUND_ACTIVE))
+        .drag_over::<FileDragPaths>(|style, _, _, cx| style.bg(cx.theme().hover_background))
+        .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().hover_background))
         .on_drop(move |paths: &FileDragPaths, window, cx| {
             let paths: Vec<PathBuf> = paths.entries().iter().map(|(path, _)| path.clone()).collect();
             on_drop(&paths, window, cx);

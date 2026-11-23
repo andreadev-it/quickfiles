@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div};
 
-use crate::colors;
+use crate::structs::ThemeExtension;
 
 #[derive(IntoElement)]
 pub struct SidebarSection {
@@ -21,17 +21,18 @@ impl ParentElement for SidebarSection {
 }
 
 impl RenderOnce for SidebarSection {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         div()
             .border_b_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .child(
                 div()
-                    .bg(colors::BACKGROUND_ALT)
+                    .bg(theme.panel_background)
                     .px_2()
                     .py_1()
                     .border_b_1()
-                    .border_color(colors::BORDER_COLOR)
+                    .border_color(theme.border)
                     .child(self.title)
             )
             .child(

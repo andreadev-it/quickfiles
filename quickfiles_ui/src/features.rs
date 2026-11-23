@@ -9,6 +9,7 @@ pub mod hidden_files;
 pub mod columns;
 pub mod fuzzy;
 pub mod file_picker;
+pub mod themes;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);

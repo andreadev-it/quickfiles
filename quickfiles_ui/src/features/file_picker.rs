@@ -5,7 +5,7 @@
 use std::path::{MAIN_SEPARATOR, PathBuf};
 use gpui::{AnyElement, App, AppContext, Entity, FontWeight, ParentElement, SharedString, Styled, Window, actions, div, prelude::*, px};
 use quickfiles_core::files::{WalkOptions, WalkedItem};
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::{Picker, PickerDelegate, highlighted_text, icon};
 use crate::daemon;
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
@@ -35,7 +35,8 @@ impl PickerDelegate for FilePicker {
     }
 
     /// The name first, then the folder it is in, dimmed.
-    fn render_item(&self, item: &WalkedItem, item_match: &FuzzyMatch, _: bool, _: &mut Window, _: &mut App) -> AnyElement {
+    fn render_item(&self, item: &WalkedItem, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {
+        let theme = *cx.theme();
         let path = self.match_text(item);
         let (folder, name) = match path.rfind(MAIN_SEPARATOR) {
             Some(i) => (&path[..i], &path[i + MAIN_SEPARATOR.len_utf8()..]),
@@ -45,7 +46,7 @@ impl PickerDelegate for FilePicker {
         let name_ranges = highlight_ranges(name, &item_match.positions, name_start);
         let folder_ranges = highlight_ranges(folder, &item_match.positions, 0);
         let is_dir = item.is_dir();
-        let color = if is_dir { colors::TEXT_COLOR_DIR } else { colors::TEXT };
+        let color = if is_dir { theme.folder_text } else { theme.text };
 
         div()
             .flex()
@@ -60,7 +61,7 @@ impl PickerDelegate for FilePicker {
                     .flex_none()
                     .text_color(color)
                     .when(is_dir, |el| el.font_weight(FontWeight::BOLD))
-                    .child(highlighted_text(name.to_string(), name_ranges))
+                    .child(highlighted_text(name.to_string(), name_ranges, cx))
             )
             .child(
                 div()
@@ -69,8 +70,8 @@ impl PickerDelegate for FilePicker {
                     .overflow_hidden()
                     .text_ellipsis()
                     .text_size(px(11.0))
-                    .text_color(colors::TEXT_MUTED)
-                    .child(highlighted_text(folder.to_string(), folder_ranges))
+                    .text_color(theme.text_muted)
+                    .child(highlighted_text(folder.to_string(), folder_ranges, cx))
             )
             .into_any_element()
     }

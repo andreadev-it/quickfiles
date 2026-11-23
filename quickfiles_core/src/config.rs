@@ -39,6 +39,9 @@ pub struct Config {
     pub sort: SortOrder,
     pub delete_mode: DeleteMode,
     pub file_picker: FilePickerConfig,
+    /// Name of the theme file, without ".json", in the themes folder;
+    /// `None` uses the built-in colors
+    pub theme: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -162,6 +165,7 @@ impl Default for Config {
             sort: SortOrder::default(),
             delete_mode: DeleteMode::default(),
             file_picker: FilePickerConfig::default(),
+            theme: None,
         }
     }
 }
@@ -199,8 +203,12 @@ impl Config {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(&path, serde_json::to_string_pretty(self)?)?;
+        fs::write(&path, self.to_json()?)?;
         Ok(())
+    }
+
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
     }
 
     /// The folder to open at startup and in new tabs, with "~" expanded:

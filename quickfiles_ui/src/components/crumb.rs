@@ -1,6 +1,6 @@
 use gpui::{Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, div, prelude::*, px, rems};
 
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::icon;
 
 #[derive(IntoElement)]
@@ -38,16 +38,17 @@ impl Crumb {
 }
 
 impl RenderOnce for Crumb {
-    fn render(self, _: &mut gpui::Window, _cx: &mut gpui::App) -> impl gpui::IntoElement {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement {
+        let theme = *cx.theme();
         let is_device = self.icon.is_some();
         self.div
             .p_1()
             .rounded_md()
             .line_height(px(12.0))
-            .when(self.active, |d| d.text_color(colors::TEXT_HIGHLIGHTED))
+            .when(self.active, |d| d.text_color(theme.text_highlighted))
             .when(!self.active, |d|
                 d.hover(|d| d
-                    .bg(colors::BACKGROUND)
+                    .bg(theme.background)
                     .cursor_pointer()
                 )
             )

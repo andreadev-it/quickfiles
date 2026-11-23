@@ -2,10 +2,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use gpui::{Action, App, AsyncApp, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
-use quickfiles_core::config::SortKey;
+use quickfiles_core::config::{SortKey, SortOrder};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::daemon;
 use crate::components::item_list::{NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
@@ -619,6 +619,10 @@ impl CurrentFolder {
         self.tab.read(cx).selection().len()
     }
 
+    pub fn sort_order(&self, cx: &App) -> SortOrder {
+        self.tab.read(cx).sort()
+    }
+
     pub fn selected_item(&self, cx: &App) -> Option<QuickItem> {
         self.current.and_then(|idx| self.items.read(cx).get(idx).cloned())
     }
@@ -901,6 +905,7 @@ impl Focusable for CurrentFolder {
 
 impl Render for CurrentFolder {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         let view = cx.entity();
         let selection = self.tab.read(cx).selection().clone();
         let tab = self.tab.clone();
@@ -966,7 +971,7 @@ impl Render for CurrentFolder {
             .when_some(error, |el, err| {
                 el.child(
                     div()
-                        .bg(colors::BACKGROUND_MARK)
+                        .bg(theme.marker_background)
                         .child(err)
                 )
             })

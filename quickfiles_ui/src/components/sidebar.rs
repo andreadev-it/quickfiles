@@ -1,6 +1,6 @@
 use gpui::{AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div, px};
 
-use crate::colors;
+use crate::structs::ThemeExtension;
 use crate::components::{DevicesPanel, MarkersPanel};
 
 pub struct Sidebar {
@@ -22,14 +22,15 @@ impl Sidebar {
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
         div()
             .max_w(px(200.0))
             .flex_none()
             .overflow_hidden()
             .border_x_1()
             .border_t_1()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .child(self.markers_panel.clone())
             .child(self.devices_panel.clone())
     }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use gpui::{App, Div, ElementId, Entity, ExternalPaths, FileDragPaths, InteractiveElement, Interactivity, IntoElement, MouseButton, RenderOnce, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px};
 use uuid::Uuid;
-use crate::{colors, components::EventHandler, structs::TabData};
+use crate::{components::EventHandler, structs::{TabData, ThemeExtension}};
 
 #[derive(Clone, Debug)]
 pub struct TabClickedEvent {
@@ -39,6 +39,7 @@ impl TabList {
 
 impl RenderOnce for TabList {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         let tabs = self.tabs
             .iter()
             .map(|te| {
@@ -54,7 +55,7 @@ impl RenderOnce for TabList {
         self.div
             .flex()
             .flex_row()
-            .border_color(colors::BORDER_COLOR)
+            .border_color(theme.border)
             .border_b_1()
             .child(
                 div()
@@ -74,9 +75,9 @@ impl RenderOnce for TabList {
                             let drag_action = self.on_tab_clicked.clone();
 
                             div()
-                                .border_color(colors::BORDER_COLOR)
+                                .border_color(theme.border)
                                 .border_r_1()
-                                .bg(colors::BACKGROUND)
+                                .bg(theme.background)
                                 .px_2()
                                 .py_1()
                                 .h_full()
@@ -86,14 +87,14 @@ impl RenderOnce for TabList {
                                 .items_center()
                                 .when(
                                     is_curtab,
-                                    |d| d.bg(colors::BACKGROUND_ALT)
+                                    |d| d.bg(theme.panel_background)
                                 )
                                 .when(
                                     !is_curtab,
                                     |d| d.map(|d| activate_on_drag_over::<FileDragPaths>(d, tab_id, drag_action.clone()))
                                         .map(|d| activate_on_drag_over::<ExternalPaths>(d, tab_id, drag_action))
                                         .cursor_pointer()
-                                        .hover(|d| d.bg(colors::BACKGROUND_ACTIVE))
+                                        .hover(|d| d.bg(theme.hover_background))
                                         .on_mouse_down(
                                             MouseButton::Left, 
                                             move |_, win, app| {

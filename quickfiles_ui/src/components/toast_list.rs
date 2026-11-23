@@ -1,8 +1,7 @@
 use std::time::Duration;
 use gpui::{Animation, AnimationExt, App, InteractiveElement, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, ease_out_quint, prelude::FluentBuilder, px};
-use crate::colors;
 use crate::components::{EventHandler, icon};
-use crate::structs::{ShownToast, ToastId, ToastKind};
+use crate::structs::{ShownToast, Theme, ThemeExtension, ToastId, ToastKind};
 
 const TOAST_WIDTH: f32 = 260.0;
 /// How far from the right the toasts start sliding in.
@@ -26,7 +25,8 @@ impl ToastList {
 }
 
 impl RenderOnce for ToastList {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
         div()
             .absolute()
             .right_2()
@@ -35,19 +35,19 @@ impl RenderOnce for ToastList {
             .flex_col()
             .items_end()
             .gap_2()
-            .children(self.toasts.into_iter().map(|shown| render_toast(shown, self.on_toast_dismissed.clone())))
+            .children(self.toasts.into_iter().map(|shown| render_toast(shown, self.on_toast_dismissed.clone(), &theme)))
     }
 }
 
-fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>) -> impl IntoElement {
+fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>, theme: &Theme) -> impl IntoElement {
     let ShownToast { id, toast, leaving } = shown;
     let (icon_name, icon_color) = match toast.kind {
-        ToastKind::Info => ("info", colors::TEXT),
-        ToastKind::Warning => ("warning", colors::WARNING),
-        ToastKind::Error => ("x-circle", colors::ERROR),
+        ToastKind::Info => ("info", theme.text),
+        ToastKind::Warning => ("warning", theme.warning),
+        ToastKind::Error => ("x-circle", theme.error),
     };
     let persistent = toast.persistent;
-    let close_button = on_dismissed.clone().filter(|_| persistent).map(|handler| close_button(id, handler));
+    let close_button = on_dismissed.clone().filter(|_| persistent).map(|handler| close_button(id, handler, theme));
     // A new id starts the animation again
     let animation_id = if leaving { ("toast-out", id) } else { ("toast-in", id) };
     div()
@@ -58,9 +58,9 @@ fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>) 
         .flex_col()
         .gap_1()
         .p_2()
-        .bg(colors::BACKGROUND)
+        .bg(theme.background)
         .border_1()
-        .border_color(colors::BORDER_COLOR)
+        .border_color(theme.border)
         .rounded_md()
         // The rows below don't get the clicks or the hover
         .occlude()
@@ -75,7 +75,7 @@ fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>) 
                 .children(close_button)
         )
         .when_some(toast.details, |el, details| {
-            el.child(div().text_size(px(11.0)).text_color(colors::TEXT_MUTED).child(details))
+            el.child(div().text_size(px(11.0)).text_color(theme.text_muted).child(details))
         })
         .when_some(on_dismissed.filter(|_| !persistent), |el, handler| {
             el.on_click(move |_, window, cx| handler(id, window, cx))
@@ -90,15 +90,15 @@ fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>) 
         )
 }
 
-fn close_button(id: ToastId, on_click: EventHandler<ToastId>) -> impl IntoElement {
+fn close_button(id: ToastId, on_click: EventHandler<ToastId>, theme: &Theme) -> impl IntoElement {
     div()
         .id(("toast-close", id))
         .flex_none()
         .p_0p5()
         .rounded_sm()
         .cursor_pointer()
-        .hover(|style| style.bg(colors::BACKGROUND_ALT))
-        .child(icon("x").color(colors::TEXT_MUTED))
+        .hover(|style| style.bg(theme.panel_background))
+        .child(icon("x").color(theme.text_muted))
         .on_click(move |_, window, cx| on_click(id, window, cx))
 }
 
