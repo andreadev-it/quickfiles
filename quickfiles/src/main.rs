@@ -82,7 +82,7 @@ fn main() {
             daemon::init(cx);
             features::init(cx);
 
-            let bounds = Bounds::centered(None, size(px(800.), px(500.)), cx);
+            let bounds = Bounds::centered(None, size(px(1000.), px(700.)), cx);
 
             let config = Config::load().unwrap_or_else(|e| {
                 log::warn!("Ignoring the configuration file: {e}");
