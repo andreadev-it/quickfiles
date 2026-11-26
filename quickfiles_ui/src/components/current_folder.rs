@@ -16,7 +16,7 @@ use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
-use crate::components::{ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
+use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
 actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create]);
 
@@ -655,6 +655,8 @@ impl CurrentFolder {
             cx.subscribe(&search, Self::on_search_changed).detach();
             cx.subscribe_in(&search, window, Self::on_search_confirmed).detach();
             cx.subscribe(&search, Self::on_replace_requested).detach();
+            cx.subscribe_in(&search, window, Self::on_enter_folder_requested).detach();
+            cx.subscribe_in(&search, window, Self::on_parent_folder_requested).detach();
             search
         });
         window.focus(&search.focus_handle(cx), cx);
@@ -668,6 +670,23 @@ impl CurrentFolder {
 
     fn on_search_confirmed(&mut self, _: &Entity<Search>, _: &SearchConfirmed, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
+    }
+
+    fn on_enter_folder_requested(&mut self, _: &Entity<Search>, _: &EnterFolderRequested, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.selected_item(cx).filter(|item| item.is_dir()) else { return };
+        self.navigate_keeping_search(item.path, window, cx);
+    }
+
+    fn on_parent_folder_requested(&mut self, _: &Entity<Search>, _: &ParentFolderRequested, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parent) = self.tab.read(cx).path().parent().map(Path::to_path_buf) else { return };
+        self.navigate_keeping_search(parent, window, cx);
+    }
+
+    /// Navigates to `path`, then opens an empty search there.
+    fn navigate_keeping_search(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab.update(cx, |tab, cx| tab.navigate_to(path, cx));
+        // Changing folder closes the search: deferred, this runs after it and opens an empty one
+        cx.defer_in(window, |this, window, cx| this.open_search(&OpenSearch, window, cx));
     }
 
     fn on_search_dismissed(&mut self, _: &Entity<Search>, _: &SearchDismissed, window: &mut Window, cx: &mut Context<Self>) {

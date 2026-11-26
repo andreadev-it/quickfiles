@@ -15,6 +15,12 @@ pub struct ReplaceRequested {
 /// The search stays applied, but leaves the focus.
 pub struct SearchConfirmed;
 
+/// Asks to enter the current item, if it is a folder, and search again inside it.
+pub struct EnterFolderRequested;
+
+/// Asks to go to the parent folder and search again inside it.
+pub struct ParentFolderRequested;
+
 /// Shared by all the searches, so the next one starts in the same mode
 #[derive(Default, Clone, Copy)]
 struct RegexEnabled(bool);
@@ -30,6 +36,8 @@ pub struct Search {
 impl EventEmitter<SearchChanged> for Search {}
 impl EventEmitter<SearchDismissed> for Search {}
 impl EventEmitter<SearchConfirmed> for Search {}
+impl EventEmitter<EnterFolderRequested> for Search {}
+impl EventEmitter<ParentFolderRequested> for Search {}
 impl EventEmitter<ReplaceRequested> for Search {}
 
 impl Search {
@@ -39,6 +47,8 @@ impl Search {
         cx.subscribe_in(&input, window, |this, _, SpecialKeyPressed(key), window, cx| match key {
             SpecialKey::Enter | SpecialKey::ShiftEnter => cx.emit(SearchConfirmed),
             SpecialKey::Escape => cx.emit(SearchDismissed),
+            SpecialKey::Tab if this.replace_input.is_none() => cx.emit(EnterFolderRequested),
+            SpecialKey::ShiftTab if this.replace_input.is_none() => cx.emit(ParentFolderRequested),
             SpecialKey::Tab | SpecialKey::ShiftTab => this.focus_replace(window, cx),
         }).detach();
         Self { input, replace_input: None }
