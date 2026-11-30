@@ -1,8 +1,12 @@
 use std::ops::Range;
+use std::time::Duration;
 use gpui::{BorderStyle, Div, ElementId, Entity, canvas, outline, point, px, size, Bounds, FontWeight, ParentElement, Rems, SharedString, Stateful, Styled, div, prelude::*, rems};
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::{TextInput, icon};
+use crate::components::{TextInput, icon, item_tooltip};
+
+/// Longer than GPUI's default, so moving the mouse across the list doesn't open one at every row
+const TOOLTIP_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(IntoElement)]
 pub struct Item {
@@ -71,7 +75,10 @@ impl InteractiveElement for Item {
 impl RenderOnce for Item {
     fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let theme = *cx.theme();
+        let tooltip = self.name_input.is_none().then(|| item_tooltip(self.entry.clone()));
         self.div
+            // It would cover the name being edited
+            .when_some(tooltip, |d, tooltip| d.tooltip(tooltip).tooltip_show_delay(TOOLTIP_DELAY))
             .when(self.entry.item_type == ItemType::Directory, 
                 |d| d.text_color(theme.folder_text)
                     .font_weight(FontWeight::BOLD)
