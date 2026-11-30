@@ -58,6 +58,7 @@
         "delete": "current_folder::Delete",
         "d": "current_folder::CutItems",
         "y": "current_folder::CopyItems",
+        "Y": "current_folder::YankPath",
         "p": "current_folder::Paste",
         "c": "current_folder::ClearClipboard",
         "f2": "current_folder::Rename",

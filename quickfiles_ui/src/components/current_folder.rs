@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use gpui::{Action, App, AsyncApp, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, AsyncApp, ClipboardItem, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::{SortKey, SortOrder};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::structs::ThemeExtension;
+use crate::structs::{ThemeExtension, ToastKind};
 use crate::daemon;
 use crate::components::item_list::{NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
@@ -18,7 +18,7 @@ use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
 use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
 
-actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create]);
+actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -425,6 +425,15 @@ impl CurrentFolder {
         self.update_path_cache(cx);
         if let Some(folder) = self.folder.folder() {
             reload_folder(folder, cx).detach();
+        }
+    }
+
+    /// Copies the current item path into the clipboard
+    fn yank_path(&mut self, _: &YankPath, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.selected_item(cx) {
+            let path = item.path.to_string_lossy().to_string();
+            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+            cx.toast(Toast::info("Path copied to clipboard").details(path));
         }
     }
 
@@ -961,6 +970,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::toggle_sort_reverse))
             .on_action(cx.listener(Self::toggle_directories_first))
             .on_action(cx.listener(Self::refresh_folder))
+            .on_action(cx.listener(Self::yank_path))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::cut_items))
             .on_action(cx.listener(Self::copy_items))
