@@ -1,0 +1,33 @@
+use gpui::{AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px};
+
+use crate::structs::ThemeExtension;
+
+/// A line of text shown on hover, like the HTML title attribute.
+pub struct TextTooltip {
+    text: SharedString,
+}
+
+impl Render for TextTooltip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.theme();
+        div()
+            .px_2()
+            .py_0p5()
+            .bg(theme.panel_background)
+            .rounded_sm()
+            .border_1()
+            .border_color(theme.border)
+            .shadow_md()
+            // Tooltips are drawn outside AppRoot, so they don't inherit its text color
+            .text_color(theme.text)
+            .text_size(px(12.0))
+            .whitespace_nowrap()
+            .child(self.text.clone())
+    }
+}
+
+/// The builder to pass to `.tooltip()`.
+pub fn text_tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| TextTooltip { text: text.clone() }).into()
+}

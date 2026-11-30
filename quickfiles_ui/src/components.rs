@@ -23,6 +23,7 @@ mod spinner;
 mod drag_preview;
 mod toast_list;
 mod picker;
+mod text_tooltip;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -41,6 +42,7 @@ pub use toggle_button::ToggleButton;
 pub use icon::{Icon, icon, icon_exists};
 pub use progress_bar::ProgressBar;
 pub use spinner::{Spinner, spinner};
+pub use text_tooltip::{TextTooltip, text_tooltip};
 pub use drag_preview::{DragPreview, drag_preview};
 pub use toast_list::{TOAST_SLIDE_DURATION, ToastList, toast_list};
 pub use picker::{Picker, PickerDelegate, PickerDismissed, highlighted_text};
