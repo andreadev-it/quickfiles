@@ -3,7 +3,7 @@
 
 use gpui::{AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder};
 use quickfiles_core::config::{Config, ConfigError};
-use crate::components::{Picker, PickerDelegate, highlighted_text};
+use crate::components::{Picker, PickerDelegate, highlighted_text, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::toasts::ToastExtension;
 use crate::structs::{StateExtension, Theme, ThemeExtension, Toast};
@@ -55,7 +55,7 @@ impl PickerDelegate for ThemePicker {
             .flex_row()
             .gap_2()
             .child(highlighted_text(name, ranges, cx))
-            .when(matches!(choice, ThemeChoice::BuiltIn), |el| el.child(div().text_color(cx.theme().text_muted).child("built-in")))
+            .when(matches!(choice, ThemeChoice::BuiltIn), |el| el.child(secondary_text(cx.theme()).child("built-in")))
             .into_any_element()
     }
 
@@ -65,18 +65,20 @@ impl PickerDelegate for ThemePicker {
 }
 
 pub fn new_theme_picker(window: &mut Window, cx: &mut App) -> Entity<Picker<ThemePicker>> {
-    let picker = cx.new(|cx| Picker::new(ThemePicker, window, cx));
-    picker.update(cx, |picker, cx| {
-        let mut choices = vec![ThemeChoice::BuiltIn];
-        match Theme::names() {
-            Ok(names) => choices.extend(names.into_iter().map(ThemeChoice::File)),
-            // The built-in theme can still be chosen
-            Err(e) => picker.set_note(Some(format!("Could not read the themes folder: {e}").into()), cx),
+    let mut choices = vec![ThemeChoice::BuiltIn];
+    // The built-in theme can still be chosen
+    let note = match Theme::names() {
+        Ok(names) => {
+            choices.extend(names.into_iter().map(ThemeChoice::File));
+            None
         }
-        picker.add_items(choices, cx);
-        picker.finish_loading(cx);
-    });
-    picker
+        Err(e) => Some(format!("Could not read the themes folder: {e}").into()),
+    };
+    cx.new(|cx| {
+        let mut picker = Picker::with_items(ThemePicker, choices, window, cx);
+        picker.set_note(note, cx);
+        picker
+    })
 }
 
 fn select_theme(choice: &ThemeChoice, cx: &mut App) {

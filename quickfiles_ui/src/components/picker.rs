@@ -11,9 +11,9 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use gpui::{AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
+use gpui::{AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
+use crate::components::{ModalDismissed, SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
 use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, fuzzy_match};
 
 pub const KEY_CONTEXT: &str = "Picker";
@@ -26,9 +26,6 @@ const WIDTH: f32 = 560.0;
 /// Rows have a fixed height, so the list can be as tall as its rows, up to `MAX_LIST_ROWS`.
 const ROW_HEIGHT: f32 = 22.0;
 const MAX_LIST_ROWS: usize = 15;
-
-/// The picker is done, with an item chosen or not: whoever shows it closes it.
-pub struct PickerDismissed;
 
 /// What a picker is about. The picker calls it to match, show and choose its items.
 pub trait PickerDelegate: Sized + 'static {
@@ -78,7 +75,7 @@ pub struct Picker<D: PickerDelegate> {
     reset_cursor: bool,
 }
 
-impl<D: PickerDelegate> EventEmitter<PickerDismissed> for Picker<D> {}
+impl<D: PickerDelegate> EventEmitter<ModalDismissed> for Picker<D> {}
 
 impl<D: PickerDelegate> Picker<D> {
     /// A picker still waiting for its items, shown as loading until `finish_loading`.
@@ -87,7 +84,7 @@ impl<D: PickerDelegate> Picker<D> {
         cx.subscribe(&query, |this, _, _: &TextChanged, cx| this.update_matches(true, cx)).detach();
         cx.subscribe_in(&query, window, |this, _, SpecialKeyPressed(key), window, cx| match key {
             SpecialKey::Enter | SpecialKey::ShiftEnter => this.confirm(window, cx),
-            SpecialKey::Escape => cx.emit(PickerDismissed),
+            SpecialKey::Escape => cx.emit(ModalDismissed),
             SpecialKey::Tab => this.move_selection(1, cx),
             SpecialKey::ShiftTab => this.move_selection(-1, cx),
         }).detach();
@@ -106,6 +103,14 @@ impl<D: PickerDelegate> Picker<D> {
             match_again: false,
             reset_cursor: true,
         }
+    }
+
+    /// A picker whose items are all known at once.
+    pub fn with_items(delegate: D, items: Vec<D::Item>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut picker = Self::new(delegate, window, cx);
+        picker.add_items(items, cx);
+        picker.finish_loading(cx);
+        picker
     }
 
     pub fn delegate(&self) -> &D {
@@ -198,7 +203,7 @@ impl<D: PickerDelegate> Picker<D> {
             return;
         };
         self.delegate.confirm(item, window, cx);
-        cx.emit(PickerDismissed);
+        cx.emit(ModalDismissed);
     }
 
     // The text input leaves alone the arrows and the keys with ctrl, so they reach here
@@ -314,6 +319,14 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .child(note)
             }))
     }
+}
+
+/// The frame of the less important text of a row, like a path next to a name:
+/// smaller and dimmed.
+pub fn secondary_text(theme: &Theme) -> Div {
+    div()
+        .text_size(px(11.0))
+        .text_color(theme.text_muted)
 }
 
 /// `text` with the byte `ranges` drawn as matched characters.

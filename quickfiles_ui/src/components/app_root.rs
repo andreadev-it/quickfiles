@@ -1,10 +1,13 @@
 use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
-use crate::{components::{PickerDismissed, Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension, ThemeExtension}};
+use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
+use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
+use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
 use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
+use crate::input::MODAL_CONTEXT;
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -14,9 +17,14 @@ pub struct AppRoot {
     modal: Option<Modal>,
 }
 
+/// The modal is done, with its action chosen or not: whoever shows it closes it.
+pub struct ModalDismissed;
+
 struct Modal {
     view: AnyView,
     focus_handle: FocusHandle,
+    /// Focused again when the modal closes, like the search a dialog asked about
+    previous_focus: Option<FocusHandle>,
     _dismissed: Subscription,
 }
 
@@ -62,17 +70,23 @@ impl AppRoot {
         }
     }
 
-    /// Shows `view` over the app, focused, until it emits `PickerDismissed`;
-    /// then the focus goes back to the current folder. It replaces the
-    /// modal already shown, if any.
+    /// Shows `view` over the app, focused, until it emits `ModalDismissed`;
+    /// then the focus goes back where it was, or else to the current folder.
+    /// It replaces the modal already shown, if any.
     pub fn show_modal<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
     where
-        V: Render + Focusable + EventEmitter<PickerDismissed>,
+        V: Render + Focusable + EventEmitter<ModalDismissed>,
     {
         let focus_handle = view.focus_handle(cx);
+        // A modal replaced keeps the focus it found
+        let previous_focus = match self.modal.take() {
+            Some(modal) => modal.previous_focus,
+            None => window.focused(cx),
+        };
         window.focus(&focus_handle, cx);
         self.modal = Some(Modal {
-            _dismissed: cx.subscribe_in(&view, window, |this, _, _: &PickerDismissed, window, cx| this.close_modal(window, cx)),
+            previous_focus,
+            _dismissed: cx.subscribe_in(&view, window, |this, _, _: &ModalDismissed, window, cx| this.close_modal(window, cx)),
             view: view.into(),
             focus_handle,
         });
@@ -80,8 +94,9 @@ impl AppRoot {
     }
 
     pub fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.modal.take().is_some() {
-            window.focus(&self.focus_handle(cx), cx);
+        if let Some(modal) = self.modal.take() {
+            let focus_handle = modal.previous_focus.unwrap_or_else(|| self.focus_handle(cx));
+            window.focus(&focus_handle, cx);
             cx.notify();
         }
     }
@@ -94,6 +109,16 @@ impl AppRoot {
     fn open_theme_picker(&mut self, _: &OpenThemePicker, window: &mut Window, cx: &mut Context<Self>) {
         let picker = new_theme_picker(window, cx);
         self.show_modal(picker, window, cx);
+    }
+
+    fn open_marker_picker(&mut self, _: &OpenMarkerPicker, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = new_marker_picker(window, cx);
+        self.show_modal(picker, window, cx);
+    }
+
+    fn open_command_palette(&mut self, _: &OpenCommandPalette, window: &mut Window, cx: &mut Context<Self>) {
+        let palette = new_command_palette(window, cx);
+        self.show_modal(palette, window, cx);
     }
 
     /// The modal near the top, over a backdrop that dismisses it when clicked.
@@ -123,7 +148,7 @@ impl AppRoot {
                     .flex()
                     .justify_center()
                     // Clicks on the modal don't reach the backdrop
-                    .child(div().occlude().child(modal.view.clone()))
+                    .child(div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone()))
             )
     }
 }
@@ -150,6 +175,8 @@ impl Render for AppRoot {
             .id("app")
             .on_action(cx.listener(Self::open_file_picker))
             .on_action(cx.listener(Self::open_theme_picker))
+            .on_action(cx.listener(Self::open_marker_picker))
+            .on_action(cx.listener(Self::open_command_palette))
             .relative()
             .flex()
             .flex_col()

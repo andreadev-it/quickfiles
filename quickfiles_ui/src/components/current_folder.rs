@@ -16,7 +16,7 @@ use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
-use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput};
+use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput, show_confirm_dialog};
 
 actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath]);
 
@@ -663,7 +663,7 @@ impl CurrentFolder {
             cx.subscribe_in(&search, window, Self::on_search_dismissed).detach();
             cx.subscribe(&search, Self::on_search_changed).detach();
             cx.subscribe_in(&search, window, Self::on_search_confirmed).detach();
-            cx.subscribe(&search, Self::on_replace_requested).detach();
+            cx.subscribe_in(&search, window, Self::on_replace_requested).detach();
             cx.subscribe_in(&search, window, Self::on_enter_folder_requested).detach();
             cx.subscribe_in(&search, window, Self::on_parent_folder_requested).detach();
             search
@@ -834,18 +834,38 @@ impl CurrentFolder {
         }).detach();
     }
 
+    /// Replaces as asked, after a confirmation if the replacement uses groups
+    /// the search doesn't have.
+    fn on_replace_requested(&mut self, _: &Entity<Search>, request: &ReplaceRequested, window: &mut Window, cx: &mut Context<Self>) {
+        let missing = self.filter.matcher().missing_groups(&request.replacement);
+        if missing.is_empty() {
+            self.replace(&request.replacement, request.all, cx);
+            return;
+        }
+        let message = format!(
+            "The search has no group {}: it becomes empty text. A group's name takes every letter, \
+            digit and _ after $, so $1_ is the group \"1_\": write ${{1}}_ for the group 1 followed by _.",
+            missing.join(", "),
+        );
+        let view = cx.entity().downgrade();
+        let (replacement, all) = (request.replacement.clone(), request.all);
+        show_confirm_dialog("Replace with missing groups?", message, move |_, cx| {
+            let _ = view.update(cx, |this, cx| this.replace(&replacement, all, cx));
+        }, window, cx);
+    }
+
     /// Replaces the search's matches in the current item's name, then moves to
     /// the next item; with `all`, in every shown item's name.
-    fn on_replace_requested(&mut self, _: Entity<Search>, request: &ReplaceRequested, cx: &mut Context<Self>) {
+    fn replace(&mut self, replacement: &str, all: bool, cx: &mut Context<Self>) {
         let matcher = self.filter.matcher();
         let items = self.items.read(cx);
-        let targets: Vec<&QuickItem> = if request.all {
+        let targets: Vec<&QuickItem> = if all {
             items.iter().collect()
         } else {
             self.current.and_then(|idx| items.get(idx)).into_iter().collect()
         };
         let mut renames: Vec<(PathBuf, String)> = targets.into_iter()
-            .map(|item| (item.path.clone(), matcher.replace(&item.file_name(), &request.replacement)))
+            .map(|item| (item.path.clone(), matcher.replace(&item.file_name(), replacement)))
             .collect();
         // Two items ending with the same name: neither is renamed
         let mut seen = std::collections::HashMap::new();
@@ -866,7 +886,7 @@ impl CurrentFolder {
             cx.toast(toast);
         }
 
-        if !request.all && let Some(next) = self.current.map(|idx| idx + 1) && next < self.items.read(cx).len() {
+        if !all && let Some(next) = self.current.map(|idx| idx + 1) && next < self.items.read(cx).len() {
             self.select_index(next, cx);
         }
         self.send_renames(renames, false, cx);

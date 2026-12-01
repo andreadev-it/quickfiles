@@ -3,11 +3,11 @@ use gpui::{Entity, EventEmitter, InteractiveElement, MouseButton, ParentElement,
 
 use quickfiles_core::config::Config;
 use crate::structs::ThemeExtension;
-use crate::components::{KeyHint, SidebarSection, icon, icon_exists};
+use crate::components::{KeyHint, SidebarSection, icon};
 use crate::features::markers::navigate_to_marker;
 use crate::features::transfer::{ItemsDropped, receive_drops};
 use crate::input::{self, InputState, Operator};
-use crate::structs::{DEFAULT_MARKER_ICON, Markers, StateExtension};
+use crate::structs::{Markers, StateExtension};
 
 pub struct MarkersPanel {
     markers: Entity<Markers>,
@@ -39,9 +39,7 @@ impl Render for MarkersPanel {
         );
         let rows = self.markers.read(cx).iter().map(|marker| {
             let letter = marker.letter;
-            let path = &marker.path;
-            let destination = path.clone();
-            let icon_name = if icon_exists(&marker.icon) { marker.icon.as_str() } else { DEFAULT_MARKER_ICON };
+            let destination = marker.path.clone();
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
                 .id(("marker", letter as u64))
@@ -52,7 +50,7 @@ impl Render for MarkersPanel {
                 .items_center()
                 .gap_2()
                 .px_2()
-                .child(icon(icon_name.to_string()))
+                .child(icon(marker.icon_name().to_string()))
                 .child(
                     div()
                         .flex_grow_1()
@@ -61,8 +59,7 @@ impl Render for MarkersPanel {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        // A path without a last component ("/") is shown whole
-                        .child(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().to_string())
+                        .child(marker.name())
                 )
                 .child(KeyHint::new(letter.to_string(), show_hints))
                 .map(|row| receive_drops(row, cx.listener(move |_, paths: &[PathBuf], window, cx| {

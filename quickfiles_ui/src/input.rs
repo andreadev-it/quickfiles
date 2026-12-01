@@ -8,6 +8,7 @@ mod parser;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::rc::Rc;
 use gpui::{App, AppContext, Entity, Global, KeyContext, Keystroke, OperatingSystem, Window};
 use serde_json::json;
 use crate::assets::Assets;
@@ -41,6 +42,9 @@ pub fn default_count() -> usize {
 
 /// Key context of text fields: inside it keystrokes reach the field, not the keymap.
 pub const TEXT_INPUT_CONTEXT: &str = "TextInput";
+/// Key context around every modal: the keymap stays out, so that no action
+/// runs on the app behind it.
+pub const MODAL_CONTEXT: &str = "Modal";
 
 const DEFAULT_KEYMAP_PATH: &str = "keymaps/default.json";
 const USER_KEYMAP_FILE: &str = "keymap.json";
@@ -52,6 +56,10 @@ struct GlobalInputState(Entity<InputState>);
 
 impl Global for GlobalInputState {}
 
+struct GlobalKeymap(Rc<Keymap>);
+
+impl Global for GlobalKeymap {}
+
 /// Observable state of the command being typed. Requires `init`.
 pub fn input_state(cx: &App) -> Entity<InputState> {
     cx.global::<GlobalInputState>().0.clone()
@@ -59,7 +67,8 @@ pub fn input_state(cx: &App) -> Entity<InputState> {
 
 /// Loads the keymap and starts handling keystrokes.
 pub fn init(cx: &mut App) {
-    let keymap = load_keymap(cx);
+    let keymap = Rc::new(load_keymap(cx));
+    cx.set_global(GlobalKeymap(keymap.clone()));
     let state = cx.new(|_| InputState::default());
     cx.set_global(GlobalInputState(state.clone()));
 
@@ -68,7 +77,7 @@ pub fn init(cx: &mut App) {
         if STANDALONE_MODIFIERS.contains(&key.as_str()) {
             return;
         }
-        if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT)) {
+        if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT) || context.contains(MODAL_CONTEXT)) {
             return;
         }
         let contexts = active_contexts(&keymap, &event.context_stack);
@@ -92,6 +101,14 @@ pub fn init(cx: &mut App) {
         }
         cx.stop_propagation();
     }).detach();
+}
+
+/// The keys that run the action `name` from the focused element, like "g t". Requires `init`.
+pub fn keys_for_action(name: &str, window: &Window, cx: &App) -> Option<String> {
+    let keymap = &cx.global::<GlobalKeymap>().0;
+    let context_stack = window.context_stack();
+    let contexts = active_contexts(keymap, &context_stack);
+    keymap.keys_for(name, &contexts).map(|keys| keys.join(" "))
 }
 
 /// The binding's arguments, with "count" replaced by the typed one.

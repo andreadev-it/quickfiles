@@ -1,9 +1,13 @@
-use gpui::{Action, App};
+use gpui::{Action, AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
-use crate::structs::StateExtension;
+use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
+use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
+use crate::structs::{Marker, StateExtension, ThemeExtension};
+
+actions!(quickfiles, [OpenMarkerPicker]);
 
 /// Remembers the current folder under `letter`.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
@@ -60,4 +64,53 @@ pub fn navigate_to_marker(letter: char, cx: &mut App) {
     };
     // The selection is the one the tab remembers for the folder
     cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(path, None, cx));
+}
+
+/// The markers, to go to one by its name.
+pub struct MarkerPicker;
+
+impl PickerDelegate for MarkerPicker {
+    type Item = Marker;
+
+    fn title(&self) -> SharedString {
+        "Markers".into()
+    }
+
+    fn match_text(&self, marker: &Marker) -> String {
+        marker.name()
+    }
+
+    /// The name, then the whole path, dimmed.
+    fn render_item(&self, marker: &Marker, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {
+        let name = marker.name();
+        let ranges = highlight_ranges(&name, &item_match.positions, 0);
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(icon(marker.icon_name().to_string()))
+            .child(div().flex_none().child(highlighted_text(name, ranges, cx)))
+            .child(
+                secondary_text(cx.theme())
+                    .flex_1()
+                    // Without it the path never shrinks below its own width, so the ellipsis never appears
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis_middle()
+                    .child(marker.path.to_string_lossy().into_owned())
+            )
+            .into_any_element()
+    }
+
+    fn confirm(&mut self, marker: &Marker, _: &mut Window, cx: &mut App) {
+        navigate_to_marker(marker.letter, cx);
+    }
+}
+
+pub fn new_marker_picker(window: &mut Window, cx: &mut App) -> Entity<Picker<MarkerPicker>> {
+    let markers = cx.state().markers.read(cx).iter().cloned().collect();
+    cx.new(|cx| Picker::with_items(MarkerPicker, markers, window, cx))
 }

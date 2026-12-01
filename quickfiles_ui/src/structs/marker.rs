@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use directories::UserDirs;
 use gpui::{App, Context};
 use quickfiles_core::paths::data_dir;
+use crate::components::icon_exists;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
 
@@ -17,6 +18,18 @@ pub struct Marker {
     /// Name of an icon of `assets/icons`; an unknown one is kept, and shown as the default
     pub icon: String,
     pub path: PathBuf,
+}
+
+impl Marker {
+    /// The folder's name; a path without a last component ("/") is shown whole.
+    pub fn name(&self) -> String {
+        self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()
+    }
+
+    /// `icon`, or the default icon if no icon has that name.
+    pub fn icon_name(&self) -> &str {
+        if icon_exists(&self.icon) { &self.icon } else { DEFAULT_MARKER_ICON }
+    }
 }
 
 /// Markers: remembered folders by letter (a-z, A-Z), in the user's order: the order of the file, with new

@@ -3,10 +3,10 @@
 //! shows the file selected in the folder that contains it.
 
 use std::path::{MAIN_SEPARATOR, PathBuf};
-use gpui::{AnyElement, App, AppContext, Entity, FontWeight, ParentElement, SharedString, Styled, Window, actions, div, prelude::*, px};
+use gpui::{AnyElement, App, AppContext, Entity, FontWeight, ParentElement, SharedString, Styled, Window, actions, div, prelude::*};
 use quickfiles_core::files::{WalkOptions, WalkedItem};
 use crate::structs::ThemeExtension;
-use crate::components::{Picker, PickerDelegate, highlighted_text, icon};
+use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::daemon;
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::structs::{StateExtension, TabData};
@@ -64,13 +64,11 @@ impl PickerDelegate for FilePicker {
                     .child(highlighted_text(name.to_string(), name_ranges, cx))
             )
             .child(
-                div()
+                secondary_text(&theme)
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .text_size(px(11.0))
-                    .text_color(theme.text_muted)
                     .child(highlighted_text(folder.to_string(), folder_ranges, cx))
             )
             .into_any_element()

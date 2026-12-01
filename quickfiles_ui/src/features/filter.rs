@@ -48,6 +48,43 @@ impl Matcher {
             None => name.to_string(),
         }
     }
+
+    /// The groups `replacement` refers to that the regex doesn't have, as
+    /// written: `replace` silently turns them into empty text. A group's name
+    /// takes every letter, digit and `_` after `$`, so `$1_` is the group `1_`.
+    pub fn missing_groups(&self, replacement: &str) -> Vec<String> {
+        let Some(regex) = self.regex.as_ref().filter(|_| !self.literal) else {
+            return Vec::new();
+        };
+        let exists = |name: &str| match name.parse::<usize>() {
+            Ok(index) => index < regex.captures_len(),
+            Err(_) => regex.capture_names().flatten().any(|group| group == name),
+        };
+        let mut missing = Vec::new();
+        let mut rest = replacement;
+        // The slices below cut only next to `$`, `{`, `}` and ASCII name characters: never inside a character
+        while let Some(dollar) = rest.find('$') {
+            let after = &rest[dollar + 1..];
+            // The same rules as `regex`: `$$` is a dollar, an unclosed `${` and a `$` without a name are text
+            let (name, written_len) = if after.starts_with('$') {
+                ("", 1)
+            } else if let Some(braced) = after.strip_prefix('{') {
+                match braced.find('}') {
+                    Some(end) => (&braced[..end], end + 2),
+                    None => ("", 0),
+                }
+            } else {
+                let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(after.len());
+                (&after[..end], end)
+            };
+            let written = &rest[dollar..dollar + 1 + written_len];
+            if !name.is_empty() && !exists(name) && !missing.iter().any(|seen| seen == written) {
+                missing.push(written.to_string());
+            }
+            rest = &after[written_len..];
+        }
+        missing
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +123,15 @@ mod tests {
     fn moves_groups_around() {
         let matcher = query(r"log-(\d+).tmp", true).matcher();
         assert_eq!(matcher.replace("log-20260101.tmp", "$1-log.tmp"), "20260101-log.tmp");
+    }
+
+    #[test]
+    fn finds_missing_groups() {
+        let matcher = query(r"(\d\d\d\d)-(\d\d)-(?<day>\d\d)", true).matcher();
+        assert_eq!(matcher.missing_groups("$1_$2_$3"), vec!["$1_", "$2_"]);
+        assert!(matcher.missing_groups("${1}_${2}_$3 $day $0 $$4 ${5").is_empty());
+        assert_eq!(matcher.missing_groups("${4}${month}$4"), vec!["${4}", "${month}", "$4"]);
+        assert!(query("doc", false).matcher().missing_groups("$1_").is_empty());
     }
 
     #[test]

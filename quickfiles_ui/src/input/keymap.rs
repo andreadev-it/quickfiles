@@ -108,6 +108,19 @@ impl Keymap {
         self.contexts.keys().map(String::as_str)
     }
 
+    /// The keys that run the action `name` without arguments, from the first
+    /// of `contexts` that binds it; the shortest when there are several.
+    pub fn keys_for(&self, name: &str, contexts: &[&str]) -> Option<&[String]> {
+        contexts.iter().filter_map(|context| self.contexts.get(*context)).find_map(|bindings| {
+            bindings
+                .iter()
+                .filter(|binding| matches!(&binding.target, Target::Action { name: bound, args: None } if bound == name))
+                .map(|binding| binding.keys.as_slice())
+                // The bindings come from a map: without the last key, the choice would change between runs
+                .min_by_key(|keys| (keys.len(), keys.concat().len(), keys.concat()))
+        })
+    }
+
     /// Bindings of the given contexts, in the same order.
     pub fn bindings_for(&self, contexts: &[&str]) -> Vec<&Binding> {
         contexts
@@ -176,6 +189,18 @@ mod tests {
         let target = &keymap.bindings_for(&["Ctx"])[0].target;
         let expected = Target::Action { name: "a::Down".into(), args: Some(serde_json::json!({ "count": 5 })) };
         assert_eq!(*target, expected);
+    }
+
+    #[test]
+    fn finds_the_keys_of_an_action() {
+        let keymap = Keymap::parse(&[r#"{
+            "Inner": { "j": "a::Down", "down": "a::Down", "J": ["a::Down", { "count": 5 }] },
+            "Outer": { "g d": "a::Down", "u": "a::Up" }
+        }"#], any_action).unwrap();
+        assert_eq!(keymap.keys_for("a::Down", &["Inner", "Outer"]), Some(&["j".to_string()][..]));
+        assert_eq!(keymap.keys_for("a::Down", &["Outer"]), Some(&["g".to_string(), "d".to_string()][..]));
+        assert_eq!(keymap.keys_for("a::Up", &["Inner", "Outer"]), Some(&["u".to_string()][..]));
+        assert_eq!(keymap.keys_for("a::Left", &["Inner", "Outer"]), None);
     }
 
     #[test]

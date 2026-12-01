@@ -10,6 +10,7 @@ pub mod columns;
 pub mod fuzzy;
 pub mod file_picker;
 pub mod themes;
+pub mod command_palette;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);
