@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gpui::{AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
 use crate::structs::{Theme, ThemeExtension};
 use crate::components::{ModalDismissed, SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
-use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, fuzzy_match};
+use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, all_in_order, fuzzy_match};
 
 pub const KEY_CONTEXT: &str = "Picker";
 
@@ -39,6 +39,12 @@ pub trait PickerDelegate: Sized + 'static {
 
     /// Whether the texts are paths: matches right after a separator are preferred.
     fn matches_paths(&self) -> bool {
+        false
+    }
+
+    /// Whether an empty query shows the items in the order they were added,
+    /// instead of the shortest texts first.
+    fn keeps_order(&self) -> bool {
         false
     }
 
@@ -161,10 +167,15 @@ impl<D: PickerDelegate> Picker<D> {
         let query = self.query.read(cx).text().to_string();
         let chunks = self.haystacks.clone();
         let paths = self.delegate.matches_paths();
+        let in_order = self.delegate.keeps_order() && query.trim().is_empty();
         self.matching = Some(cx.spawn(async move |this, cx| {
             let results = cx.background_spawn(async move {
                 let haystacks: Vec<&Utf32String> = chunks.iter().flat_map(|chunk| chunk.iter()).collect();
-                fuzzy_match(&query, &haystacks, MAX_SHOWN, paths)
+                if in_order {
+                    all_in_order(haystacks.len(), MAX_SHOWN)
+                } else {
+                    fuzzy_match(&query, &haystacks, MAX_SHOWN, paths)
+                }
             }).await;
             let _ = this.update(cx, |this, cx| {
                 this.matching = None;

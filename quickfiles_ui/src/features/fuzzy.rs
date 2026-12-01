@@ -75,6 +75,12 @@ pub fn fuzzy_match<H: Borrow<Utf32String>>(query: &str, haystacks: &[H], limit: 
     FuzzyResults { matches, total }
 }
 
+/// The first `limit` of `len` texts, in their order, as for an empty query.
+pub fn all_in_order(len: usize, limit: usize) -> FuzzyResults {
+    let matches = (0..len.min(limit)).map(|index| FuzzyMatch { index, score: 0, positions: Vec::new() }).collect();
+    FuzzyResults { matches, total: len }
+}
+
 /// Byte ranges of `text` covering the characters at `positions`, which count
 /// from `char_offset` characters before the start of `text` (to highlight a
 /// part of the matched text). Adjacent characters make a single range.
