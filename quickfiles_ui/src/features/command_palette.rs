@@ -9,7 +9,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use quickfiles_core::paths::data_dir;
-use gpui::{Action, AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
+use gpui::{Action, AnyElement, App, AppContext, Entity, FocusHandle, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
 use crate::components::{Picker, PickerDelegate, highlighted_text, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::input::keys_for_action;
@@ -30,7 +30,10 @@ pub struct Command {
     keys: Option<String>,
 }
 
-pub struct CommandPalette;
+pub struct CommandPalette {
+    /// Focused when the palette opened: its actions are the ones listed, and they run on it
+    target: Option<FocusHandle>,
+}
 
 impl PickerDelegate for CommandPalette {
     type Item = Command;
@@ -62,12 +65,14 @@ impl PickerDelegate for CommandPalette {
             .into_any_element()
     }
 
-    // Deferred until the palette is closed and the focus is back where it was,
-    // so that the action reaches the element it was listed for
+    // Not from the focused element, which is the palette's query: the actions
+    // of the element the palette was opened from wouldn't reach it
     fn confirm(&mut self, command: &Command, window: &mut Window, cx: &mut App) {
         save_recent(&with_recent(load_recent(), &command.id));
-        let action = command.action.boxed_clone();
-        window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+        match &self.target {
+            Some(target) => target.dispatch_action(command.action.as_ref(), window, cx),
+            None => window.dispatch_action(command.action.boxed_clone(), cx),
+        }
     }
 }
 
@@ -75,6 +80,7 @@ impl PickerDelegate for CommandPalette {
 /// before the palette takes the focus. Actions that need arguments are left out.
 /// The ones used last come first, in the order of use, then the others by name.
 pub fn new_command_palette(window: &mut Window, cx: &mut App) -> Entity<Picker<CommandPalette>> {
+    let target = window.focused(cx);
     let mut commands: Vec<Command> = window
         .available_actions(cx)
         .into_iter()
@@ -91,7 +97,7 @@ pub fn new_command_palette(window: &mut Window, cx: &mut App) -> Entity<Picker<C
         let use_order = recent.iter().position(|id| *id == command.id).unwrap_or(usize::MAX);
         (use_order, command.label.clone())
     });
-    cx.new(|cx| Picker::with_items(CommandPalette, commands, window, cx))
+    cx.new(|cx| Picker::with_items(CommandPalette { target }, commands, window, cx))
 }
 
 /// "current_folder::GoToTop" → "Current folder: go to top". The app's own
