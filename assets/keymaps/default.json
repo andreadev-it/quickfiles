@@ -12,6 +12,7 @@
         "ctrl-t": "quickfiles::AddTab",
         "ctrl-p": "quickfiles::OpenFilePicker",
         "ctrl-shift-p": "quickfiles::OpenCommandPalette",
+        "?": "quickfiles::OpenHelp",
         "ctrl-k ctrl-t": "quickfiles::OpenThemePicker",
         "ctrl-m": "quickfiles::OpenMarkerPicker",
         "ctrl-b": "quickfiles::ToggleSidebar",

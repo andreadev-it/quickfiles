@@ -4,6 +4,8 @@ use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
 use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
+use crate::features::help::OpenHelp;
+use crate::components::HelpDialog;
 use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
@@ -22,10 +24,18 @@ pub struct ModalDismissed;
 
 struct Modal {
     view: AnyView,
+    placement: ModalPlacement,
     focus_handle: FocusHandle,
     /// Focused again when the modal closes, like the search a dialog asked about
     previous_focus: Option<FocusHandle>,
     _dismissed: Subscription,
+}
+
+#[derive(Clone, Copy)]
+enum ModalPlacement {
+    /// Near the top: room below for modals that grow, like the pickers' results
+    Top,
+    Center,
 }
 
 // Focusing the app means focusing the current folder,
@@ -77,6 +87,21 @@ impl AppRoot {
     where
         V: Render + Focusable + EventEmitter<ModalDismissed>,
     {
+        self.show_modal_at(view, ModalPlacement::Top, window, cx);
+    }
+
+    /// Like `show_modal`, but in the middle of the window.
+    pub fn show_centered_modal<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + Focusable + EventEmitter<ModalDismissed>,
+    {
+        self.show_modal_at(view, ModalPlacement::Center, window, cx);
+    }
+
+    fn show_modal_at<V>(&mut self, view: Entity<V>, placement: ModalPlacement, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + Focusable + EventEmitter<ModalDismissed>,
+    {
         let focus_handle = view.focus_handle(cx);
         // A modal replaced keeps the focus it found
         let previous_focus = match self.modal.take() {
@@ -88,6 +113,7 @@ impl AppRoot {
             previous_focus,
             _dismissed: cx.subscribe_in(&view, window, |this, _, _: &ModalDismissed, window, cx| this.close_modal(window, cx)),
             view: view.into(),
+            placement,
             focus_handle,
         });
         cx.notify();
@@ -121,7 +147,12 @@ impl AppRoot {
         self.show_modal(palette, window, cx);
     }
 
-    /// The modal near the top, over a backdrop that dismisses it when clicked.
+    fn open_help(&mut self, _: &OpenHelp, window: &mut Window, cx: &mut Context<Self>) {
+        let help = cx.new(HelpDialog::new);
+        self.show_centered_modal(help, window, cx);
+    }
+
+    /// The modal over a backdrop that dismisses it when clicked.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .absolute()
@@ -142,11 +173,14 @@ impl AppRoot {
             .child(
                 div()
                     .absolute()
-                    .top(px(60.0))
                     .left_0()
                     .w_full()
                     .flex()
                     .justify_center()
+                    .map(|el| match modal.placement {
+                        ModalPlacement::Top => el.top(px(60.0)),
+                        ModalPlacement::Center => el.top_0().h_full().items_center(),
+                    })
                     // Clicks on the modal don't reach the backdrop
                     .child(div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone()))
             )
@@ -177,6 +211,7 @@ impl Render for AppRoot {
             .on_action(cx.listener(Self::open_theme_picker))
             .on_action(cx.listener(Self::open_marker_picker))
             .on_action(cx.listener(Self::open_command_palette))
+            .on_action(cx.listener(Self::open_help))
             .relative()
             .flex()
             .flex_col()

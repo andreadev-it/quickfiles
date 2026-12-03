@@ -26,6 +26,8 @@ mod picker;
 mod text_tooltip;
 mod item_tooltip;
 mod confirm_dialog;
+mod button;
+mod help_dialog;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -50,6 +52,8 @@ pub use drag_preview::{DragPreview, drag_preview};
 pub use toast_list::{TOAST_SLIDE_DURATION, ToastList, toast_list};
 pub use picker::{Picker, PickerDelegate, highlighted_text, secondary_text};
 pub use confirm_dialog::{ConfirmDialog, show_confirm_dialog};
+pub use button::{Button, button};
+pub use help_dialog::HelpDialog;
 pub use search::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

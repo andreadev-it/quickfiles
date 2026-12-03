@@ -3,7 +3,8 @@ use gpui::{AsyncApp, Context, Entity, IntoElement, ParentElement, Render, Styled
 use quickfiles_core::config::SortOrder;
 use quickfiles_core::files::{ItemDetails, QuickItem};
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::icon;
+use crate::components::{button, icon};
+use crate::features::help::OpenHelp;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::daemon;
 use crate::features::files::{format_date, format_mode, format_size, sort_key_icon};
@@ -96,9 +97,15 @@ impl Render for StatusBar {
                 div()
                     .flex()
                     .flex_row()
+                    .items_center()
                     .gap_3()
                     .children(selection_count)
                     .children(item_count)
+                    .child(
+                        button("statusbar-help")
+                            .icon("question-mark")
+                            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenHelp), cx))
+                    )
             )
     }
 }

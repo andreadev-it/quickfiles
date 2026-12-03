@@ -11,6 +11,7 @@ pub mod fuzzy;
 pub mod file_picker;
 pub mod themes;
 pub mod command_palette;
+pub mod help;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);
