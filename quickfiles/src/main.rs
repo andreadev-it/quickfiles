@@ -27,7 +27,7 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Prints JSON values for the default configuration files (theme/config)
+    /// Prints JSON values for the default configuration files (config/theme/keybinds)
     Default { file: DefaultFile },
 }
 
@@ -37,12 +37,15 @@ enum DefaultFile {
     Config,
     /// A color theme, for the themes folder
     Theme,
+    /// The key bindings, for keymap.json
+    Keybinds,
 }
 
 fn print_default(file: DefaultFile) {
     let json = match file {
         DefaultFile::Config => Config::default().to_json(),
         DefaultFile::Theme => Theme::default().to_json(),
+        DefaultFile::Keybinds => Ok(input::default_keymap_json()),
     };
     match json {
         Ok(json) => println!("{json}"),

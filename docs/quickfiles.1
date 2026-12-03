@@ -1,0 +1,695 @@
+.TH QUICKFILES 1 "2026-12-03" "quickfiles 0.1.0" "User Commands"
+.SH NAME
+quickfiles \- a keyboard\-driven file manager with vim\-style keys
+.SH SYNOPSIS
+.SY quickfiles
+.RI [ folder ]
+.YS
+.SY quickfiles
+.B default
+.BR config | theme | keybinds
+.YS
+.SY quickfiles
+.BR \-h | \-\-help
+.YS
+.SY quickfiles
+.BR \-V | \-\-version
+.YS
+.SH DESCRIPTION
+.B quickfiles
+is a graphical file manager meant to be used mostly from the keyboard, with
+vim\-style keys, counts and key sequences.
+It shows the parent folder, the current folder and a preview of the current
+item side by side, with tabs, markers for the folders used most, fuzzy pickers
+and a command palette.
+.PP
+When it quits, it prints the folder of the active tab on standard output, so
+that a shell can follow it:
+.PP
+.RS
+.EX
+cd "$(quickfiles)"
+.EE
+.RE
+.PP
+The files are read, changed and watched by a background process, the daemon,
+that
+.B quickfiles
+starts by itself when needed.
+.SH OPTIONS
+.TP
+.I folder
+The folder to open, instead of the configured start folder.
+A leading
+.B \(ti
+is expanded to the home folder, also when the shell leaves it in quotes.
+A path that is not a folder is ignored, with a warning in the log.
+.TP
+.BR \-h ", " \-\-help
+Prints the help and exits.
+.TP
+.BR \-V ", " \-\-version
+Prints the version and exits.
+.SH COMMANDS
+.TP
+.BI default " file"
+Prints the default content of a configuration file and exits, to start writing
+one.
+.I file
+is one of:
+.RS
+.TP
+.B config
+The configuration,
+.BR config.json .
+.TP
+.B theme
+A color theme, for the themes folder.
+.TP
+.B keybinds
+The default key bindings, comments included, for
+.BR keymap.json .
+.RE
+.SH KEY BINDINGS
+The keys below are the default ones; see
+.B KEYMAP
+to change them.
+.PP
+.B g t
+is a sequence: press
+.BR g ,
+then
+.BR t .
+.B ctrl\-t
+is a combination: hold
+.B ctrl
+and press
+.BR t .
+.B G
+is the capital letter
+.RB ( shift\-g ).
+While a sequence or a count is being typed,
+.B escape
+cancels it.
+.PP
+.B ?
+or the
+.B ?
+button at the right end of the status bar shows a summary of the main keys;
+.BR ? ,
+.B q
+or
+.B escape
+close it.
+.SS Moving
+.TP 16
+.BR j ", " down
+Next item.
+.TP
+.BR k ", " up
+Previous item.
+.TP
+.BR l ", " enter
+Enters the folder, or opens the file with the default application.
+.TP
+.B h
+Parent folder.
+.TP
+.B 0
+Root of the disk.
+.TP
+.B g g
+First item.
+.TP
+.B G
+Last item.
+.TP
+.B ctrl\-d
+Half a page down.
+.TP
+.B ctrl\-u
+Half a page up.
+.TP
+.B ctrl\-o
+Back to the previous folder in the tab's history.
+.TP
+.B ctrl\-i
+Forward in the tab's history.
+.TP
+.B ctrl\-p
+Finds a file in all the subfolders (file picker).
+.SS Counts
+A number typed before a key repeats its action:
+.B 5j
+moves down five items,
+.B 3k
+up three,
+.B 2ctrl\-o
+goes back two folders,
+.B 4space
+selects the next four items.
+A lone
+.B 0
+is not a count but the key that goes to the root.
+.SS View
+.TP 16
+.B ctrl\-h
+Shows or hides the hidden files.
+.TP
+.B ctrl\-b
+Shows or hides the sidebar.
+.TP
+.B ctrl\-n
+Relative line numbers, useful with counts.
+.TP
+.B z s
+Shows or hides the size column.
+.TP
+.B z d
+Shows or hides the date column.
+.TP
+.BR ctrl\-r ", " f5
+Reads the folder again from the disk.
+.TP
+.B ctrl\-k ctrl\-t
+Chooses the color theme.
+.SS Sorting
+.TP 16
+.B o n
+By name.
+.TP
+.B o s
+By size.
+.TP
+.B o m
+By modification date.
+.TP
+.B o c
+By creation date.
+.TP
+.B o t
+By extension.
+.TP
+.B o r
+Reverses the order.
+.TP
+.B o d
+Folders first, or mixed with the files.
+.SS Tabs
+Each tab has its own folder, history and selection.
+.TP 16
+.BR ctrl\-t ", " "t n"
+New tab.
+.TP
+.BR ctrl\-w ", " "t c"
+Closes the tab.
+.TP
+.BR ctrl\-tab ", " "g t"
+Next tab.
+.TP
+.B g T
+Previous tab.
+.SS Selecting
+.TP 16
+.B space
+Selects or unselects the item, then moves to the next one.
+.TP
+.B ctrl\-a
+Selects all the items.
+.TP
+.B ctrl\-alt\-a
+Selects only the files.
+.TP
+.B ctrl\-shift\-a
+Selects only the folders.
+.TP
+.B escape
+Clears the selection; without a selection, closes the filter.
+.SS Copying, cutting and pasting
+These act on the selected items or, when there are none, on the current item.
+.TP 16
+.B y
+Copies the items to the quickfiles clipboard.
+.TP
+.B d
+Cuts the items.
+.TP
+.B p
+Pastes into the tab's folder.
+.TP
+.B c
+Empties the clipboard.
+.TP
+.B Y
+Copies the path of the current item to the system clipboard.
+.TP
+.B delete
+Deletes the items: to the trash, or for good with
+.B delete_mode
+set to
+.BR permanent .
+.PP
+.B y
+and
+.B d
+put the items in the clipboard and clear the selection.
+The clipboard is shared by all the tabs.
+.B p
+skips the items already in the destination folder.
+After a cut the moved items leave the clipboard; after a copy they stay, and
+can be pasted again elsewhere.
+Files and folders can also be dragged with the mouse.
+.SS Creating and renaming
+.TP 16
+.B a
+Creates a file; a name ending with
+.B /
+creates a folder.
+Paths are accepted too
+.RB ( photos/2026/ ):
+the missing folders are created.
+.TP
+.B f2
+Renames, with the name selected up to the extension.
+.TP
+.B s
+Renames starting from an empty name, keeping only the extension.
+.PP
+While renaming,
+.B enter
+confirms,
+.B escape
+cancels, and
+.B tab
+or
+.B shift\-tab
+confirm and go on renaming the next or the previous item.
+.SH FILTER
+.B /
+opens the filter bar: while typing, only the items whose name contains the
+text stay visible.
+.IP \(bu 2
+Smart case: an all lowercase text ignores the case; a text with a capital
+letter matches it.
+.IP \(bu
+.B ctrl\-r
+toggles regular expressions (for example
+.BR \e.jpg$ ).
+An invalid expression, often just one not yet finished, is searched as plain
+text.
+.PP
+In the filter bar:
+.TP 16
+.B enter
+Back to the list, keeping the filter.
+.TP
+.B escape
+Closes the filter and shows all the items again.
+.TP
+.B tab
+Enters the current folder and opens an empty filter there.
+.TP
+.B shift\-tab
+Goes to the parent folder, with an empty filter.
+.TP
+.B ctrl\-h
+Opens or closes the replace field.
+.SS Find and replace
+.B ctrl\-h
+shows a second field, for the text that replaces the one found in the names.
+.B tab
+moves between the two fields.
+.TP 16
+.B enter
+Replaces in the name of the current item and moves to the next one.
+.TP
+.B shift\-enter
+Replaces in all the visible items.
+.PP
+With regular expressions the replacement can use the groups:
+.BR $1 ,
+.BR ${1} ,
+or named groups
+.RB ( (?<day>\ed\ed)
+becomes
+.BR $day ).
+For example, the filter
+.B log\-(\ed+)\e.tmp
+with the replacement
+.B $1\-log.tmp
+turns
+.B log\-42.tmp
+into
+.BR 42\-log.tmp .
+A group name takes all the letters, digits and
+.B _
+after
+.BR $ ,
+so
+.B $1_
+is the group
+.BR 1_ ;
+write
+.B ${1}_
+instead.
+A group that does not exist asks for confirmation first.
+When two items would end up with the same name, neither is renamed.
+.SH MARKERS
+A marker remembers a folder under a letter:
+.BR a \(en z
+and
+.BR A \(en Z
+are different markers.
+Markers are shared by the whole application and kept between runs.
+.TP 16
+.BI m " letter"
+Marks the current folder with the letter.
+.TP
+.BI \(aq " letter"
+Goes to the marker's folder.
+.TP
+.BI \(aq " digit"
+Goes to the disk with that number
+.RB ( \(aq1
+the first, ...,
+.B \(aq0
+the tenth).
+.TP
+.BI \(dq " letter"
+Deletes the marker.
+.TP
+.B ctrl\-m
+Opens the marker picker.
+.PP
+Marking a letter already in use changes its folder but keeps its position and
+icon.
+On the first run, quickfiles creates markers for the home folder, the
+downloads and the other user folders.
+.SH PICKERS
+Pickers are fuzzy search windows: typing a few letters of a name, even not
+consecutive, narrows the results.
+.TP 16
+.B ctrl\-p
+Files: the files and folders under the tab's folder.
+Choosing one opens its folder with the item highlighted.
+.TP
+.B ctrl\-m
+Markers, by folder name; the full path is shown next to it.
+.TP
+.B ctrl\-shift\-p
+Commands: all the available actions with their keys, the ones used last
+first.
+They act on the element the palette was opened from.
+.TP
+.B ctrl\-k ctrl\-t
+Color themes.
+.PP
+Inside a picker:
+.TP 16
+.BR down ", " ctrl\-j ", " ctrl\-n
+Next result.
+.TP
+.BR up ", " ctrl\-k ", " ctrl\-p
+Previous result.
+.TP
+.BR pagedown ", " pageup
+A page forward or back.
+.TP
+.B enter
+Chooses the result.
+.TP
+.B escape
+Closes the picker.
+.SH CONFIGURATION
+The configuration is
+.B config.json
+in the configuration folder (see
+.BR FILES ).
+It is created with the default values on the first run.
+Every field is optional: a missing one keeps its default.
+Comments are allowed, on their own lines only, starting with
+.BR // .
+.B quickfiles default config
+prints the default file.
+.TP
+.BR start_folder " (string, default: the home folder)"
+The folder opened at startup and in new tabs.
+A leading
+.B \(ti
+is expanded to the home folder.
+.TP
+.BR relative_numbers " (boolean, default: false)"
+Shows line numbers relative to the current item.
+.TP
+.BR show_hidden " (boolean, default: false)"
+Shows the items whose name starts with a dot.
+.TP
+.BR show_size " (boolean, default: false)"
+Shows the size column in the current folder.
+.TP
+.BR show_date " (boolean, default: false)"
+Shows the date column in the current folder.
+.TP
+.BR sidebar.visible " (boolean, default: true)"
+Shows the sidebar at startup.
+.TP
+.BR markers.always_show_hints " (boolean, default: false)"
+Shows the markers' letters always, not only while one is being chosen.
+.TP
+.BR selection.keep_across_folders " (boolean, default: false)"
+Keeps the selected items when leaving their folder, so that items of
+different folders can be selected together.
+When false, leaving a folder clears the selection.
+.TP
+.BR sort.key " (string, default: name)"
+The initial sort order of every new tab:
+.BR name ,
+.B size
+(folders are sorted by name among themselves),
+.BR modified ,
+.B created
+or
+.BR extension .
+.TP
+.BR sort.descending " (boolean, default: false)"
+Sorts in reverse order.
+.TP
+.BR sort.directories_first " (boolean, default: true)"
+Shows the folders before the files, whatever the key.
+.TP
+.BR delete_mode " (string, default: trash)"
+.B trash
+moves the deleted items to the system trash, where they can be recovered;
+.B permanent
+deletes them for good.
+.TP
+.BR file_picker.respect_ignore_files " (boolean, default: true)"
+Leaves out of the file picker what
+.B .gitignore
+and
+.B .ignore
+files exclude.
+.TP
+.BR file_picker.excluded_folders " (list of strings)"
+Folders left out of the file picker with all their content, wherever they are,
+by name or glob pattern
+.RB ( *.egg\-info ).
+Setting it replaces the whole default list, which holds version control,
+dependency, cache and IDE folders such as
+.BR .git ,
+.BR node_modules ,
+.B __pycache__
+and
+.BR .venv .
+.TP
+.BR file_picker.max_items " (number, default: 200000)"
+Stops looking for files after this many, so that the picker opened in a huge
+folder does not take forever.
+.TP
+.BR theme " (string, default: none)"
+The name of a theme file, without
+.BR .json ,
+in the themes folder.
+Without it the built\-in colors are used.
+.SH KEYMAP
+The default keys can be changed in
+.B keymap.json
+in the configuration folder.
+It has the same structure as the default keymap, which
+.B quickfiles default keybinds
+prints: the keys written there replace the default ones, the others stay.
+Comments are allowed, on their own lines only.
+.PP
+.RS
+.EX
+{
+    "Global": {
+        "ctrl\-e": "quickfiles::ToggleSidebar"
+    },
+    "CurrentFolder": {
+        "r": "current_folder::Rename",
+        "ctrl\-e": ["current_folder::Open", { "with": "code" }]
+    }
+}
+.EE
+.RE
+.PP
+The bindings are grouped by context:
+.B Global
+applies everywhere,
+.B CurrentFolder
+only while the list of files has the focus.
+Keys are written like
+.BR a ,
+.BR G ,
+.BR ctrl\-o ,
+.BR shift\-tab ,
+.BR f2 ,
+.BR escape ;
+a sequence separates its keys with spaces
+.RB ( "g t" ).
+The value is an action name, or a list with the action name and its
+arguments.
+The names are those shown, in readable form, by the command palette.
+A keymap with errors is ignored, with a warning, and the default one is used.
+.PP
+Actions that take arguments:
+.TP
+.BI current_folder::Open " " { \(dqwith\(dq ": " \(dq app \(dq }
+Opens the current item, with the given application instead of the default one.
+.TP
+.BI current_folder::Execute " " { \(dqcommand\(dq ": " \(dq command \(dq }
+Runs a command in the tab's folder.
+.B ${folder}
+and
+.B ${file}
+become the paths of the folder and of the current item; paths with spaces
+stay one argument.
+The command is not run through a shell.
+.TP
+.BI current_folder::SelectAll " " { \(dqkind\(dq ": " \(dq kind \(dq }
+.I kind
+is
+.BR all ,
+.B files
+or
+.BR folders .
+.TP
+.BI current_folder::Rename " " { \(dqclear_name\(dq ": " bool }
+With
+.BR true ,
+starts from an empty name.
+.TP
+.BI current_folder::SortBy " " { \(dqkey\(dq ": " \(dq key \(dq }
+.I key
+is one of the values of
+.BR sort.key .
+.PP
+These actions take a
+.B count
+argument, 1 when omitted, which a count typed before the keys replaces:
+.BR current_folder::SelectNext ,
+.BR SelectPrev ,
+.BR GoToParent ,
+.BR JumpBack ,
+.B JumpForward
+and
+.BR ToggleSelection .
+Values starting with
+.B operator::
+wait for one more character, like the markers' letter
+.RB ( operator::SetMarker ,
+.BR operator::GoToMarker ,
+.BR operator::DeleteMarker ).
+.SH THEMES
+A theme is a JSON file in the themes folder; the
+.B theme
+setting or
+.B ctrl\-k ctrl\-t
+chooses it.
+Each color is a hex string
+.RB ( \(dq#ff001a\(dq )
+or an object with
+.BR h ,
+.BR s ,
+.B l
+and
+.B a
+from 0 to 1.
+The colors missing from the file keep the built\-in ones.
+.B quickfiles default theme
+prints every color with its default value.
+.SH FILES
+The folders follow the conventions of the system.
+On Linux:
+.TP
+.I \(ti/.config/quickfiles/config.json
+The configuration.
+.TP
+.I \(ti/.config/quickfiles/keymap.json
+The user's key bindings.
+.TP
+.I \(ti/.config/quickfiles/themes/
+The color themes, one JSON file each.
+.TP
+.I \(ti/.local/share/quickfiles/markers
+The markers, one per line: letter, icon and path, separated by a space.
+It can be edited by hand: the order of the lines is that of the picker, and
+the icon is the name of one of the application's icons
+.RB ( folder
+when it does not exist).
+Invalid lines are ignored, with a warning.
+.TP
+.I \(ti/.local/share/quickfiles/recent_commands
+The commands of the palette used last.
+.TP
+.I \(ti/.local/state/quickfiles/daemon.log
+The daemon's log; the previous one is kept as
+.BR daemon.old.log .
+.PP
+On macOS the configuration and the data are in
+.IR "\(ti/Library/Application Support/it.andreadev.quickfiles/" .
+.SH ENVIRONMENT
+.TP
+.B QUICKFILES_LOG
+The level of the log written to standard error and to the daemon's log:
+.BR error ,
+.BR warn ,
+.B info
+(the default),
+.B debug
+or
+.BR trace .
+.SH EXIT STATUS
+.B 0
+on success;
+.B 1
+when
+.B default
+cannot write its file or the daemon stops with an error.
+.SH EXAMPLES
+Open a folder:
+.PP
+.RS
+.EX
+quickfiles \(ti/Projects
+.EE
+.RE
+.PP
+Change the shell's folder to the one left open:
+.PP
+.RS
+.EX
+cd "$(quickfiles)"
+.EE
+.RE
+.PP
+Start a keymap from the default one:
+.PP
+.RS
+.EX
+quickfiles default keybinds > \(ti/.config/quickfiles/keymap.json
+.EE
+.RE
+.SH SEE ALSO
+.BR vim (1)

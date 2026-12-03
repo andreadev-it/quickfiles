@@ -158,14 +158,20 @@ fn active_contexts<'a>(keymap: &'a Keymap, stack: &[KeyContext]) -> Vec<&'a str>
     contexts
 }
 
+/// The default keymap's JSON, comments included, as embedded in the app.
+pub fn default_keymap_json() -> String {
+    let file = Assets::get(DEFAULT_KEYMAP_PATH).expect("the default keymap is embedded");
+    String::from_utf8_lossy(&file.data).into_owned()
+}
+
 /// The default keymap, extended by the user's one when present.
 /// An invalid user keymap is reported and ignored.
 fn load_keymap(cx: &mut App) -> Keymap {
     // Copied, so that the toasts below can borrow the app
     let action_names = cx.all_action_names().to_vec();
     let is_action = |name: &str| action_names.contains(&name);
-    let default = Assets::get(DEFAULT_KEYMAP_PATH).expect("the default keymap is embedded");
-    let default = std::str::from_utf8(&default.data).expect("the default keymap is UTF-8");
+    let default = default_keymap_json();
+    let default = default.as_str();
 
     if let Some(path) = user_keymap_path() {
         match fs::read_to_string(&path) {
