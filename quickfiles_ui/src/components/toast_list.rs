@@ -1,6 +1,6 @@
 use std::time::Duration;
 use gpui::{Animation, AnimationExt, App, InteractiveElement, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, ease_out_quint, prelude::FluentBuilder, px};
-use crate::components::{EventHandler, icon};
+use crate::components::{EventHandler, button, icon};
 use crate::structs::{ShownToast, Theme, ThemeExtension, ToastId, ToastKind};
 
 const TOAST_WIDTH: f32 = 260.0;
@@ -91,14 +91,9 @@ fn render_toast(shown: ShownToast, on_dismissed: Option<EventHandler<ToastId>>, 
 }
 
 fn close_button(id: ToastId, on_click: EventHandler<ToastId>, theme: &Theme) -> impl IntoElement {
-    div()
-        .id(("toast-close", id))
-        .flex_none()
-        .p_0p5()
-        .rounded_sm()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.panel_background))
-        .child(icon("x").color(theme.text_muted))
+    button(("toast-close", id))
+        .icon("x")
+        .icon_color(theme.text_muted)
         .on_click(move |_, window, cx| on_click(id, window, cx))
 }
 

@@ -1,6 +1,6 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::*};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::*, rems};
 use crate::features::filter::SearchQuery;
-use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, ToggleButton};
+use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, button};
 
 pub struct SearchChanged(pub SearchQuery);
 
@@ -128,10 +128,16 @@ impl Render for Search {
             .items_center()
             .gap_1()
             .child(div().flex_1().child(self.input.clone()))
-            .child(ToggleButton::new("regex", "regex", cx.default_global::<RegexEnabled>().0).on_click(move |_, _, cx| view.update(cx, |this, cx| {
-                Self::toggle_regex(cx);
-                this.emit_changed(cx);
-            })));
+            .child(
+                button("regex")
+                    .icon("regex")
+                    .icon_size(rems(0.7))
+                    .toggle_state(cx.default_global::<RegexEnabled>().0)
+                    .on_click(move |_, _, cx| view.update(cx, |this, cx| {
+                        Self::toggle_regex(cx);
+                        this.emit_changed(cx);
+                    }))
+            );
 
         div()
             .on_key_down(cx.listener(Self::key_down))
