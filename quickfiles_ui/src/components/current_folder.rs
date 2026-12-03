@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::structs::{ThemeExtension, ToastKind};
 use crate::daemon;
-use crate::components::item_list::{NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
+use crate::components::item_list::{ItemClickedEvent, NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, Toast, reload_folder};
 use crate::features::execute::run_command;
@@ -382,6 +382,40 @@ impl CurrentFolder {
             }
         });
         self.select_index(idx.saturating_add(action.count).min(last), cx);
+    }
+
+    /// A click selects the item alone; with ctrl (cmd on macOS) it adds the
+    /// item to the selection or removes it, with shift it adds the items from
+    /// the current one to it. A double click enters the folder or opens the file.
+    fn click_item(&mut self, evt: ItemClickedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if evt.click_count >= 2 {
+            // Selected by the first click, while the user only wanted to enter it
+            if evt.item.is_dir() {
+                self.tab.update(cx, |tab, cx| tab.remove_from_selection(&evt.item.path, cx));
+            }
+            self.select_index(evt.index, cx);
+            self.enter(&Enter, window, cx);
+            return;
+        }
+        if evt.modifiers.shift {
+            let start = self.current.unwrap_or(evt.index);
+            let (first, last) = (start.min(evt.index), start.max(evt.index));
+            let paths: Vec<PathBuf> = self.items.read(cx)
+                .iter()
+                .skip(first)
+                .take(last - first + 1)
+                .map(|item| item.path.clone())
+                .collect();
+            self.tab.update(cx, |tab, cx| tab.add_to_selection(paths, cx));
+        } else if evt.modifiers.secondary(cx) {
+            self.tab.update(cx, |tab, cx| tab.toggle_in_selection(evt.item.path.clone(), cx));
+        } else {
+            self.tab.update(cx, |tab, cx| {
+                tab.clear_selection(cx);
+                tab.add_to_selection([evt.item.path.clone()], cx);
+            });
+        }
+        self.select_index(evt.index, cx);
     }
 
     fn select_all(&mut self, action: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -956,7 +990,6 @@ impl Render for CurrentFolder {
         let theme = *cx.theme();
         let view = cx.entity();
         let selection = self.tab.read(cx).selection().clone();
-        let tab = self.tab.clone();
         let folder = self.folder.folder().map(|folder| folder.read(cx));
         let is_loading = folder.is_some_and(|folder| matches!(folder.content(), FolderContent::Loading));
         // Hidden items and the search's filter leave a loaded folder empty too
@@ -1046,14 +1079,7 @@ impl Render for CurrentFolder {
                         let view = view.clone();
                         move |evt, window, cx| view.update(cx, |_, cx| cx.emit(ItemsDropped::new(evt.paths, evt.folder, window)))
                     })
-                    .on_item_clicked(
-                        move |evt, _, cx| {
-                            if evt.item.is_dir() {
-                                tab.update(cx, |tab, cx| tab.navigate_to(evt.item.path, cx))
-                            } else {
-                                view.update(cx, |this, cx| this.select_index(evt.index, cx));
-                            }
-                        })
+                    .on_item_clicked(move |evt, window, cx| view.update(cx, |this, cx| this.click_item(evt, window, cx)))
             )
     }
 }

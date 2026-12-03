@@ -1,4 +1,4 @@
-use gpui::{App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, rems};
+use gpui::{App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, rems};
 
 use crate::components::icon;
 use crate::structs::ThemeExtension;

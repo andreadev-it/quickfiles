@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, ElementId, ExternalDragPayload, ExternalPaths, FileDragPaths, SharedString, Entity, Hsla, IntoElement, Pixels, Point, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
+use gpui::{App, ElementId, Modifiers, ExternalDragPayload, ExternalPaths, FileDragPaths, SharedString, Entity, Hsla, IntoElement, Pixels, Point, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::components::{EventHandler, TextInput, drag_preview};
@@ -15,7 +15,10 @@ use crate::structs::{Clipboard, ClipboardOperation};
 #[derive(Clone, Debug)]
 pub struct ItemClickedEvent {
     pub item: QuickItem,
-    pub index: usize
+    pub index: usize,
+    pub modifiers: Modifiers,
+    /// 2 for a double click
+    pub click_count: usize,
 }
 
 /// Items dropped on the row of a folder, to be put inside it.
@@ -230,10 +233,15 @@ impl RenderOnce for ItemList {
                         .external_drag_payload(|paths: &FileDragPaths, _, _| Some(ExternalDragPayload::Files(paths.clone())))
                         // On release, so that pressing on a folder to drag it doesn't open it
                         .on_click(
-                            move |_, win, app| {
+                            move |evt, win, app| {
                                 if let Some(handler) = &action {
                                     handler(
-                                        ItemClickedEvent { item: item_clone.clone(), index: idx },
+                                        ItemClickedEvent {
+                                            item: item_clone.clone(),
+                                            index: idx,
+                                            modifiers: evt.modifiers(),
+                                            click_count: evt.click_count(),
+                                        },
                                         win,
                                         app,
                                     );

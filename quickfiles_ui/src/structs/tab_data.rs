@@ -154,6 +154,11 @@ impl TabData {
         cx.notify();
     }
 
+    pub fn add_to_selection(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
+        self.selection.extend(paths);
+        cx.notify();
+    }
+
     pub fn remove_from_selection(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.selection.remove(path) {
             cx.notify();
