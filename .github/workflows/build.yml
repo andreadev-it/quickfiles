@@ -1,0 +1,83 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push replaces the release, so a slower older run must not overwrite it
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# Only GitHub's own actions (actions/*), no third-party ones
+jobs:
+  linux:
+    # The oldest supported Ubuntu, so the binary links against an older glibc and runs on more distributions
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake \
+            libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libvulkan-dev
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "RUSTC_VERSION=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      # Compiled dependencies are only reusable with the same Cargo.lock and the same compiler
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-rustc-${{ env.RUSTC_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rustc-${{ env.RUSTC_VERSION }}-
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp target/release/quickfiles dist/quickfiles-linux-x86_64
+          strip dist/quickfiles-linux-x86_64
+          cd dist
+          sha256sum quickfiles-linux-x86_64 > quickfiles-linux-x86_64.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quickfiles-linux-x86_64
+          path: dist/*
+
+      # Rolling release: the "latest" tag always points to the last build of main
+      - name: Publish the "latest" release
+        # Pull requests and manual runs on other branches only build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git tag -f latest
+          git push -f origin latest
+          notes="Build of ${GITHUB_SHA::7} from main."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --notes "$notes" --latest
+            gh release upload latest dist/* --clobber
+          else
+            gh release create latest dist/* --title "Latest build" --notes "$notes" --latest
+          fi
