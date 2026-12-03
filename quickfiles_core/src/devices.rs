@@ -16,6 +16,7 @@ pub struct Device {
     pub total: u64,
     pub available: u64,
     pub kind: DeviceKind,
+    pub filesystem: String
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +46,7 @@ pub fn list_devices() -> Vec<Device> {
                 mount_point: disk.mount_point().to_path_buf(),
                 total: disk.total_space(),
                 available: disk.available_space(),
+                filesystem: disk.file_system().to_string_lossy().to_string(),
                 kind
             }
         })

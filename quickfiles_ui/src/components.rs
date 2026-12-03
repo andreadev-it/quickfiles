@@ -27,6 +27,7 @@ mod item_tooltip;
 mod confirm_dialog;
 mod button;
 mod help_dialog;
+mod device_tooltip;
 
 pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
@@ -53,5 +54,6 @@ pub use confirm_dialog::{ConfirmDialog, show_confirm_dialog};
 pub use button::{Button, ButtonVariant, button};
 pub use help_dialog::HelpDialog;
 pub use search::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
+pub use device_tooltip::{DeviceTooltip, device_tooltip};
 
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;

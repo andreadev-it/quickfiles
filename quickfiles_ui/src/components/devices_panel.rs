@@ -1,11 +1,10 @@
-use gpui::{Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder};
+use gpui::{Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Window, div};
 
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
 use crate::structs::ThemeExtension;
-use crate::components::{KeyHint, ProgressBar, SidebarSection, icon, text_tooltip};
+use crate::components::{KeyHint, ProgressBar, SidebarSection, device_tooltip, icon};
 use crate::features::devices::{device_icon, device_key, navigate_to_device};
-use crate::features::files::format_size;
 use crate::input::{self, InputState, Operator};
 use crate::structs::StateExtension;
 
@@ -42,7 +41,7 @@ impl Render for DevicesPanel {
                 .id(("device", index))
                 .hover(|div| div.bg(theme.hover_background))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| navigate_to_device(index, cx))
-                .when_some(space_summary(device), |div, summary| div.tooltip(text_tooltip(summary)))
+                .tooltip(device_tooltip(device.clone()))
                 .flex()
                 .flex_col()
                 .gap_0p5()
@@ -72,16 +71,6 @@ impl Render for DevicesPanel {
 
         SidebarSection::new("Devices").children(rows)
     }
-}
-
-/// None for a device that reports no size.
-fn space_summary(device: &Device) -> Option<String> {
-    (device.total > 0).then(|| format!(
-        "{} used, {} free of {}",
-        format_size(device.total.saturating_sub(device.available)),
-        format_size(device.available),
-        format_size(device.total),
-    ))
 }
 
 fn used_percent(device: &Device) -> f32 {

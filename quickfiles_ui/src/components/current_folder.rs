@@ -5,7 +5,7 @@ use gpui::{Action, App, AsyncApp, ClipboardItem, DragMoveEvent, Entity, EventEmi
 use quickfiles_core::config::{SortKey, SortOrder};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::structs::{ThemeExtension, ToastKind};
+use crate::structs::ThemeExtension;
 use crate::daemon;
 use crate::components::item_list::{ItemClickedEvent, NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
