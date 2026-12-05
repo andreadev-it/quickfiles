@@ -154,11 +154,6 @@ impl FileOpsStream {
     }
 }
 
-/// Creates the item at `fragments` inside `folder`, with the missing folders before it.
-pub async fn create_path(folder: PathBuf, fragments: Vec<String>, is_dir: bool, cx: &AsyncApp) -> FileOpResult {
-    file_op(|id| Request::CreatePath { id, folder, fragments, is_dir }, cx).await
-}
-
 /// The owner and permissions of `path`.
 pub async fn inspect_item(path: PathBuf, cx: &AsyncApp) -> InspectItemResult {
     match request(|id| Request::InspectItem { id, path }, cx).await {
@@ -174,14 +169,6 @@ pub async fn thumbnail(path: PathBuf, cx: &AsyncApp) -> Result<Thumbnail, Thumbn
         Ok(Response::Thumbnail { result, .. }) => result,
         Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string()).into()),
         Err(e) => Err(FileOpError::Io(e.to_string()).into()),
-    }
-}
-
-async fn file_op(request_for: impl FnOnce(RequestId) -> Request, cx: &AsyncApp) -> FileOpResult {
-    match request(request_for, cx).await {
-        Ok(Response::FileOp { result, .. }) => result,
-        Ok(_) => Err(FileOpError::Io(WRONG_RESPONSE.to_string())),
-        Err(e) => Err(FileOpError::Io(e.to_string())),
     }
 }
 

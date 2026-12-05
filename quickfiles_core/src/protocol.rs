@@ -46,15 +46,6 @@ pub enum Request {
         id: RequestId,
         ops: Vec<FileOp>,
     },
-    /// Creates the item at `fragments` inside `folder`, with the folders
-    /// before it that are missing; the item is a folder when `is_dir`.
-    CreatePath {
-        id: RequestId,
-        #[serde(with = "crate::paths::native")]
-        folder: PathBuf,
-        fragments: Vec<String>,
-        is_dir: bool,
-    },
     InspectItem {
         id: RequestId,
         #[serde(with = "crate::paths::native")]
@@ -82,7 +73,7 @@ pub enum Request {
 impl Request {
     pub fn id(&self) -> RequestId {
         match self {
-            Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. } | Self::CreatePath { id, .. }
+            Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
             | Self::Cancel { id } => *id,
         }
@@ -123,6 +114,15 @@ pub enum FileOp {
         #[serde(with = "crate::paths::native")]
         path: PathBuf,
     },
+    /// Creates the item at `fragments` inside `folder`, with the folders
+    /// before it that are missing; the item is a folder when `is_dir`.
+    /// Each fragment must be a plain name: nothing may leave `folder`
+    Create {
+        #[serde(with = "crate::paths::native")]
+        folder: PathBuf,
+        fragments: Vec<String>,
+        is_dir: bool,
+    },
 }
 
 /// A `Request::FileOps` the daemon is doing, whichever client asked for it.
@@ -141,7 +141,7 @@ impl Response {
     /// The request answered; `None` for the news sent to every client.
     pub fn id(&self) -> Option<RequestId> {
         match self {
-            Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOp { id, .. } | Self::FileOps { id, .. }
+            Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => Some(*id),
             Self::Jobs { .. } => None,
         }
@@ -168,11 +168,6 @@ pub enum Response {
     ListDevices {
         id: RequestId,
         devices: Vec<Device>,
-    },
-    /// The answer to a request that creates an item
-    FileOp {
-        id: RequestId,
-        result: Result<(), FileOpError>,
     },
     /// The result of one of the changes of a `Request::FileOps`, in their
     /// order; `done` on the last one

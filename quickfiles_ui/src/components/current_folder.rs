@@ -850,7 +850,9 @@ impl CurrentFolder {
         let folder = self.folder.folder().map(|folder| folder.downgrade());
         let tab = self.tab.downgrade();
         cx.spawn(async move |_, cx| {
-            if let Err(e) = daemon::create_path(folder_path.clone(), fragments.clone(), is_dir, cx).await {
+            let create = FileOp::Create { folder: folder_path.clone(), fragments: fragments.clone(), is_dir };
+            let mut results = cx.update(|cx| daemon::file_ops(vec![create], cx));
+            if let Some(Err(e)) = results.next().await {
                 log::error!("Could not create {text}: {e}");
                 cx.toast(Toast::error(format!("Could not create {text}")).details(e.to_string()));
                 return;

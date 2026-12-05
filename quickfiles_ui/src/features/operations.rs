@@ -14,6 +14,8 @@ pub fn job_verb(job: &Job) -> &'static str {
         FileOp::Move { .. } => "Moving",
         FileOp::Trash { .. } => "Deleting",
         FileOp::Delete { .. } => "Deleting",
+        FileOp::Create { is_dir: true, .. } => "Creating folder",
+        FileOp::Create { is_dir: false, .. } => "Creating file",
     }
 }
 
@@ -25,6 +27,7 @@ pub fn job_subject(job: &Job) -> String {
             None => item_name(from),
         },
         FileOp::Trash { path } | FileOp::Delete { path } => item_name(path),
+        FileOp::Create { fragments, .. } => fragments.join("/"),
     }
 }
 

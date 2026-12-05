@@ -1,6 +1,5 @@
 //! One module per request the daemon answers.
 
-mod create_path;
 mod file_ops;
 mod inspect_item;
 mod list_devices;
@@ -20,7 +19,6 @@ pub(crate) fn handle(request: Request, storage: &(impl Storage + Sync), jobs: &J
     let response = match request {
         Request::ListDir { id, path } => list_dir::list_dir(id, &path, storage),
         Request::ListDevices { id } => list_devices::list_devices(id),
-        Request::CreatePath { id, folder, fragments, is_dir } => create_path::create_path(id, &folder, &fragments, is_dir, storage),
         Request::InspectItem { id, path } => inspect_item::inspect_item(id, &path, storage),
         Request::Thumbnail { id, path } => thumbnail::thumbnail(id, &path, storage),
         Request::Walk { id, root, options } => return walk::walk(id, &root, &options, storage, respond),
