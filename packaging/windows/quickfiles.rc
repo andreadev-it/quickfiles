@@ -1,0 +1,4 @@
+// Embedded in quickfiles.exe by quickfiles/build.rs.
+// GPUI takes the window icon from the resource with ID 1, and Explorer, the taskbar
+// and shortcuts show the first icon of the exe.
+1 ICON "quickfiles.ico"

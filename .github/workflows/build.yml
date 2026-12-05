@@ -14,18 +14,27 @@ concurrency:
 
 # Only GitHub's own actions (actions/*), no third-party ones
 jobs:
-  linux:
-    # The oldest supported Ubuntu, so the binary links against an older glibc and runs on more distributions
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+  build:
+    strategy:
+      # A failure on one platform must not hide the result of the other
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary links against an older glibc and runs on more distributions
+          - platform: linux-x86_64
+            runs-on: ubuntu-22.04
+          - platform: windows-x86_64
+            runs-on: windows-latest
+    runs-on: ${{ matrix.runs-on }}
+    defaults:
+      run:
+        # Git Bash on Windows, so the steps shared by both platforms are written once
+        shell: bash
     steps:
       - uses: actions/checkout@v5
 
       - name: Install system libraries
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -54,23 +63,63 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
-      - name: Package
+      # The asset name is the one packaging/linux/install.sh downloads
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
         run: |
+          asset=quickfiles-${{ matrix.platform }}
           mkdir -p dist
-          cp target/release/quickfiles dist/quickfiles-linux-x86_64
-          strip dist/quickfiles-linux-x86_64
+          cp target/release/quickfiles "dist/$asset"
+          strip "dist/$asset"
           cd dist
-          sha256sum quickfiles-linux-x86_64 > quickfiles-linux-x86_64.sha256
+          sha256sum "$asset" > "$asset.sha256"
+
+      # Windows PowerShell 5.1, the one install.ps1 is written for, so a syntax it lacks fails here
+      - name: Check install.ps1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\packaging\windows\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $asset = "quickfiles-${{ matrix.platform }}.zip"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path target/release/quickfiles.exe -DestinationPath "dist/$asset"
+          # Same format as sha256sum, so `sha256sum --check` works on it too
+          $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "dist/$asset.sha256" -Value "$hash  $asset" -NoNewline -Encoding ascii
 
       - uses: actions/upload-artifact@v4
         with:
-          name: quickfiles-linux-x86_64
+          name: quickfiles-${{ matrix.platform }}
           path: dist/*
 
-      # Rolling release: the "latest" tag always points to the last build of main
+  # Rolling release: the "latest" tag always points to the last build of main,
+  # published only once every platform has built
+  release:
+    needs: build
+    # Pull requests and manual runs on other branches only build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish the "latest" release
-        # Pull requests and manual runs on other branches only build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           git tag -f latest
           git push -f origin latest

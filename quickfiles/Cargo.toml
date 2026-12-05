@@ -11,3 +11,6 @@ log = "0.4.29"
 quickfiles_core = { path = "../quickfiles_core" }
 quickfiles_daemon = { version = "0.1.0", path = "../quickfiles_daemon" }
 quickfiles_ui = { path = "../quickfiles_ui" }
+
+[build-dependencies]
+embed-resource = "3.0.8"
