@@ -10,15 +10,14 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
-use gpui::{App, AsyncApp, Global};
+use gpui::{App, AppContext, AsyncApp, Entity, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
-use quickfiles_core::config::DeleteMode;
 use quickfiles_core::devices::Device;
 use quickfiles_core::paths;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
-use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
+use quickfiles_core::protocol::{FileOp, Job, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 pub type FileOpResult = Result<(), FileOpError>;
@@ -42,16 +41,26 @@ struct Daemon {
     next_id: RequestId,
     /// Where to send the answer of each request still waiting for it
     pending: HashMap<RequestId, Sender<Response>>,
+    /// The file operations the daemon is doing, for any window
+    jobs: Entity<Vec<Job>>,
 }
 
 impl Global for Daemon {}
 
 pub fn init(cx: &mut App) {
+    let jobs = cx.new(|_| Vec::new());
     cx.set_global(Daemon {
         connection: Connection::NotConnected,
         next_id: 0,
         pending: HashMap::new(),
+        jobs,
     });
+}
+
+/// The file operations the daemon is doing, asked by this window or another
+/// one; empty while not connected.
+pub fn jobs(cx: &App) -> Entity<Vec<Job>> {
+    cx.global::<Daemon>().jobs.clone()
 }
 
 /// The items of `path`; without the daemon, an error.
@@ -105,22 +114,44 @@ pub async fn list_devices(cx: &AsyncApp) -> Vec<Device> {
     }
 }
 
-/// Deletes the item at `path`, moving it to the trash or for good as `mode` says.
-pub async fn delete(path: PathBuf, mode: DeleteMode, cx: &AsyncApp) -> FileOpResult {
-    file_op(|id| match mode {
-        DeleteMode::Trash => Request::Trash { id, path },
-        DeleteMode::Permanent => Request::Delete { id, path },
-    }, cx).await
+/// Asks the daemon to do the changes one after the other, and returns their
+/// results in the same order as it does them. The daemon finishes them even
+/// if the stream is dropped or the app closes.
+pub fn file_ops(ops: Vec<FileOp>, cx: &mut App) -> FileOpsStream {
+    let left = ops.len();
+    let receiver = if ops.is_empty() { None } else { send_request(|id| Request::FileOps { id, ops }, cx) };
+    FileOpsStream { receiver, left, error: NOT_AVAILABLE }
 }
 
-/// Moves `from` to `to`; an existing `to` is an error unless `overwrite`.
-pub async fn move_item(from: PathBuf, to: PathBuf, overwrite: bool, cx: &AsyncApp) -> FileOpResult {
-    file_op(|id| Request::Move { id, from, to, overwrite }, cx).await
+pub struct FileOpsStream {
+    /// `None` when the daemon couldn't be reached
+    receiver: Option<Receiver<Response>>,
+    /// The results still to come
+    left: usize,
+    /// Why the ones left fail, once one has failed for lack of the daemon
+    error: &'static str,
 }
 
-/// Copies `from` to `to`; an existing `to` is an error unless `overwrite`.
-pub async fn copy(from: PathBuf, to: PathBuf, overwrite: bool, cx: &AsyncApp) -> FileOpResult {
-    file_op(|id| Request::Copy { id, from, to, overwrite }, cx).await
+impl FileOpsStream {
+    /// The result of the next change, or `None` after the last one. When the
+    /// daemon is gone, the changes left fail, though it may do them anyway.
+    pub async fn next(&mut self) -> Option<FileOpResult> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        let Some(receiver) = &self.receiver else {
+            return Some(Err(FileOpError::Io(self.error.to_string())));
+        };
+        let result = match receiver.recv().await {
+            Ok(Response::FileOps { result, .. }) => return Some(result),
+            Ok(_) => WRONG_RESPONSE,
+            Err(_) => DISCONNECTED,
+        };
+        self.receiver = None;
+        self.error = result;
+        Some(Err(FileOpError::Io(result.to_string())))
+    }
 }
 
 /// Creates the item at `fragments` inside `folder`, with the missing folders before it.
@@ -293,7 +324,12 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
 }
 
 fn answer(response: Response, cx: &mut App) {
-    let id = response.id();
+    let Some(id) = response.id() else {
+        if let Response::Jobs { jobs } = response {
+            set_jobs(jobs, cx);
+        }
+        return;
+    };
     let daemon = cx.global_mut::<Daemon>();
     if response.is_last() {
         // Nobody waits anymore when the task that asked was dropped
@@ -321,4 +357,15 @@ fn disconnected(cx: &mut App) {
     daemon.connection = Connection::NotConnected;
     // Dropping the senders ends every wait with an error
     daemon.pending.clear();
+    set_jobs(Vec::new(), cx);
+}
+
+fn set_jobs(jobs: Vec<Job>, cx: &mut App) {
+    let entity = cx.global::<Daemon>().jobs.clone();
+    entity.update(cx, |current, cx| {
+        if *current != jobs {
+            *current = jobs;
+            cx.notify();
+        }
+    });
 }

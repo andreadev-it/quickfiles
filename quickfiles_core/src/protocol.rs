@@ -39,21 +39,12 @@ pub enum Request {
     ListDevices {
         id: RequestId,
     },
-    Move {
+    /// Moves, copies or deletes items, one after the other, answered with a
+    /// `Response::FileOps` for each until one is `done`. The daemon does them
+    /// all even when the client disconnects or cancels: it just stops answering.
+    FileOps {
         id: RequestId,
-        #[serde(with = "crate::paths::native")]
-        from: PathBuf,
-        #[serde(with = "crate::paths::native")]
-        to: PathBuf,
-        overwrite: bool,
-    },
-    Copy {
-        id: RequestId,
-        #[serde(with = "crate::paths::native")]
-        from: PathBuf,
-        #[serde(with = "crate::paths::native")]
-        to: PathBuf,
-        overwrite: bool,
+        ops: Vec<FileOp>,
     },
     /// Creates the item at `fragments` inside `folder`, with the folders
     /// before it that are missing; the item is a folder when `is_dir`.
@@ -63,16 +54,6 @@ pub enum Request {
         folder: PathBuf,
         fragments: Vec<String>,
         is_dir: bool,
-    },
-    Trash {
-        id: RequestId,
-        #[serde(with = "crate::paths::native")]
-        path: PathBuf,
-    },
-    Delete {
-        id: RequestId,
-        #[serde(with = "crate::paths::native")]
-        path: PathBuf,
     },
     InspectItem {
         id: RequestId,
@@ -101,8 +82,7 @@ pub enum Request {
 impl Request {
     pub fn id(&self) -> RequestId {
         match self {
-            Self::ListDir { id, .. } | Self::ListDevices { id } | Self::Move { id, .. } | Self::Copy { id, .. }
-            | Self::CreatePath { id, .. } | Self::Trash { id, .. } | Self::Delete { id, .. }
+            Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. } | Self::CreatePath { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
             | Self::Cancel { id } => *id,
         }
@@ -111,15 +91,59 @@ impl Request {
     /// Whether answering may take long, like reading a whole tree of folders:
     /// the daemon answers it apart, so the requests after it don't wait.
     pub fn is_slow(&self) -> bool {
-        matches!(self, Self::Walk { .. })
+        matches!(self, Self::Walk { .. } | Self::FileOps { .. })
     }
 }
 
+/// One of the changes of a `Request::FileOps`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum FileOp {
+    /// Moves `from` to `to`; an existing `to` is an error unless `overwrite`
+    Move {
+        #[serde(with = "crate::paths::native")]
+        from: PathBuf,
+        #[serde(with = "crate::paths::native")]
+        to: PathBuf,
+        overwrite: bool,
+    },
+    /// Copies `from` to `to`; an existing `to` is an error unless `overwrite`
+    Copy {
+        #[serde(with = "crate::paths::native")]
+        from: PathBuf,
+        #[serde(with = "crate::paths::native")]
+        to: PathBuf,
+        overwrite: bool,
+    },
+    Trash {
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
+    /// Deletes for good
+    Delete {
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+    },
+}
+
+/// A `Request::FileOps` the daemon is doing, whichever client asked for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    pub id: u64,
+    /// How much of the job is done, in files copied or moved, and in items
+    /// trashed or deleted; an item that is only renamed counts as one file
+    pub done: u64,
+    pub total: u64,
+    /// The change being done
+    pub current: FileOp,
+}
+
 impl Response {
-    pub fn id(&self) -> RequestId {
+    /// The request answered; `None` for the news sent to every client.
+    pub fn id(&self) -> Option<RequestId> {
         match self {
-            Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOp { id, .. }
-            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => *id,
+            Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOp { id, .. } | Self::FileOps { id, .. }
+            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => Some(*id),
+            Self::Jobs { .. } => None,
         }
     }
 
@@ -127,12 +151,14 @@ impl Response {
     pub fn is_last(&self) -> bool {
         match self {
             Self::Walk { result: Ok(batch), .. } => batch.done,
+            Self::FileOps { done, .. } => *done,
             _ => true,
         }
     }
 }
 
-/// The daemon's answers, each with the id of the request it answers.
+/// The daemon's answers, each with the id of the request it answers, and its
+/// news for every client.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Response {
     ListDir {
@@ -143,10 +169,17 @@ pub enum Response {
         id: RequestId,
         devices: Vec<Device>,
     },
-    /// The answer to every request that changes files
+    /// The answer to a request that creates an item
     FileOp {
         id: RequestId,
         result: Result<(), FileOpError>,
+    },
+    /// The result of one of the changes of a `Request::FileOps`, in their
+    /// order; `done` on the last one
+    FileOps {
+        id: RequestId,
+        result: Result<(), FileOpError>,
+        done: bool,
     },
     InspectItem {
         id: RequestId,
@@ -160,6 +193,11 @@ pub enum Response {
     Walk {
         id: RequestId,
         result: Result<WalkBatch, LoadDirError>,
+    },
+    /// All the jobs still running, sent to every client when they change and
+    /// to a client as soon as it connects
+    Jobs {
+        jobs: Vec<Job>,
     },
 }
 

@@ -15,6 +15,7 @@
         "?": "quickfiles::OpenHelp",
         "ctrl-k ctrl-t": "quickfiles::OpenThemePicker",
         "ctrl-m": "quickfiles::OpenMarkerPicker",
+        "ctrl-j": "quickfiles::ToggleOperations",
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
         "ctrl-h": "quickfiles::ToggleHiddenFiles",

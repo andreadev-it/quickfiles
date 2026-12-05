@@ -2,7 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use gpui::{Action, App, AsyncApp, ClipboardItem, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
-use quickfiles_core::config::{SortKey, SortOrder};
+use quickfiles_core::config::{DeleteMode, SortKey, SortOrder};
+use quickfiles_core::protocol::FileOp;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::structs::ThemeExtension;
@@ -484,10 +485,18 @@ impl CurrentFolder {
         let tab = self.tab.downgrade();
         cx.spawn(async move |_, cx| {
             let total = paths.len();
+            let ops = paths.iter()
+                .map(|path| match mode {
+                    DeleteMode::Trash => FileOp::Trash { path: path.clone() },
+                    DeleteMode::Permanent => FileOp::Delete { path: path.clone() },
+                })
+                .collect();
+            let mut results = cx.update(|cx| daemon::file_ops(ops, cx));
             let mut deleted = HashSet::new();
             let mut failures = Vec::new();
             for path in paths {
-                match daemon::delete(path.clone(), mode, cx).await {
+                let Some(result) = results.next().await else { break };
+                match result {
                     Ok(()) => {
                         let _ = tab.update(cx, |tab, cx| tab.remove_from_selection(&path, cx));
                         deleted.insert(path);
@@ -939,9 +948,14 @@ impl CurrentFolder {
         let tab = self.tab.downgrade();
         cx.spawn(async move |view, cx| {
             let total = renames.len();
+            let ops = renames.iter()
+                .map(|(to, from, _)| FileOp::Move { from: from.clone(), to: to.clone(), overwrite: false })
+                .collect();
+            let mut results = cx.update(|cx| daemon::file_ops(ops, cx));
             let mut failures = Vec::new();
             for (to, from, new_name) in renames {
-                match daemon::move_item(from.clone(), to.clone(), false, cx).await {
+                let Some(result) = results.next().await else { break };
+                match result {
                     Ok(()) if select_renamed => {
                         let old_name = from.file_name().map(|name| name.to_string_lossy().into_owned());
                         // Selecting a name the list doesn't have yet would fall back to the first item
