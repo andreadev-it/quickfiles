@@ -133,7 +133,6 @@ Key bindings can also open the current item with a specific application or run a
 
 - [ ] Prebuilt binaries for macOS
 - [ ] Previews of text files and other file types
-- [ ] Recursive search for files by name and content
 - [ ] More layout options
 
 ## License
