@@ -125,9 +125,10 @@ pub enum FileOp {
     },
 }
 
-/// A `Request::FileOps` the daemon is doing, whichever client asked for it.
+/// Where a `Request::FileOps` the daemon is doing has got to, whichever client
+/// asked for it: a snapshot, replaced with each update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Job {
+pub struct JobStatus {
     pub id: u64,
     /// How much of the job is done, in files copied or moved, and in items
     /// trashed or deleted; an item that is only renamed counts as one file
@@ -192,7 +193,7 @@ pub enum Response {
     /// All the jobs still running, sent to every client when they change and
     /// to a client as soon as it connects
     Jobs {
-        jobs: Vec<Job>,
+        jobs: Vec<JobStatus>,
     },
 }
 

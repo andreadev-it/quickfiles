@@ -17,7 +17,7 @@ use quickfiles_core::paths;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
-use quickfiles_core::protocol::{FileOp, Job, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
+use quickfiles_core::protocol::{FileOp, JobStatus, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 pub type FileOpResult = Result<(), FileOpError>;
@@ -42,7 +42,7 @@ struct Daemon {
     /// Where to send the answer of each request still waiting for it
     pending: HashMap<RequestId, Sender<Response>>,
     /// The file operations the daemon is doing, for any window
-    jobs: Entity<Vec<Job>>,
+    jobs: Entity<Vec<JobStatus>>,
 }
 
 impl Global for Daemon {}
@@ -59,7 +59,7 @@ pub fn init(cx: &mut App) {
 
 /// The file operations the daemon is doing, asked by this window or another
 /// one; empty while not connected.
-pub fn jobs(cx: &App) -> Entity<Vec<Job>> {
+pub fn jobs(cx: &App) -> Entity<Vec<JobStatus>> {
     cx.global::<Daemon>().jobs.clone()
 }
 
@@ -347,7 +347,7 @@ fn disconnected(cx: &mut App) {
     set_jobs(Vec::new(), cx);
 }
 
-fn set_jobs(jobs: Vec<Job>, cx: &mut App) {
+fn set_jobs(jobs: Vec<JobStatus>, cx: &mut App) {
     let entity = cx.global::<Daemon>().jobs.clone();
     entity.update(cx, |current, cx| {
         if *current != jobs {

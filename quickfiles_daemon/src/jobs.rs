@@ -2,7 +2,7 @@
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
-use quickfiles_core::protocol::{FileOp, Job};
+use quickfiles_core::protocol::{FileOp, JobStatus};
 
 #[derive(Default)]
 pub struct Jobs {
@@ -13,7 +13,7 @@ pub struct Jobs {
 #[derive(Default)]
 struct State {
     next_id: u64,
-    jobs: Vec<Job>,
+    jobs: Vec<JobStatus>,
     /// Grows with each change, so that a reader knows whether it has seen it
     version: u64,
     /// The version at which a job last started or ended
@@ -30,20 +30,20 @@ impl Jobs {
         let mut state = self.lock();
         let id = state.next_id;
         state.next_id += 1;
-        state.jobs.push(Job { id, done: 0, total: ops.len() as u64, current: first });
+        state.jobs.push(JobStatus { id, done: 0, total: ops.len() as u64, current: first });
         self.started_or_ended(state);
         Some(JobProgress { jobs: self, id })
     }
 
     /// The jobs, and the version they are at.
-    pub fn snapshot(&self) -> (u64, Vec<Job>) {
+    pub fn snapshot(&self) -> (u64, Vec<JobStatus>) {
         let state = self.lock();
         (state.version, state.jobs.clone())
     }
 
     /// Waits until the jobs differ from `seen`, a version of them; `None`
     /// once closed.
-    pub fn wait_for_change(&self, seen: u64) -> Option<(u64, Vec<Job>)> {
+    pub fn wait_for_change(&self, seen: u64) -> Option<(u64, Vec<JobStatus>)> {
         let state = self.lock();
         let state = self.changed
             .wait_while(state, |state| state.version == seen && !state.closed)
@@ -89,7 +89,7 @@ pub struct JobProgress<'a> {
 }
 
 impl JobProgress<'_> {
-    /// The job is `total` long, in the units of `Job::done`.
+    /// The job is `total` long, in the units of `JobStatus::done`.
     pub fn set_total(&self, total: u64) {
         self.update(|job| job.total = total);
     }
@@ -106,7 +106,7 @@ impl JobProgress<'_> {
         self.update(|job| job.done = done);
     }
 
-    fn update(&self, change: impl FnOnce(&mut Job)) {
+    fn update(&self, change: impl FnOnce(&mut JobStatus)) {
         let mut state = self.jobs.lock();
         if let Some(job) = state.jobs.iter_mut().find(|job| job.id == self.id) {
             change(job);
@@ -135,7 +135,7 @@ mod tests {
         let (seen, _) = jobs.snapshot();
         let progress = jobs.start(&ops).unwrap();
         let (seen, list) = jobs.wait_for_change(seen).unwrap();
-        assert_eq!(list, [Job { id: 0, done: 0, total: 2, current: ops[0].clone() }]);
+        assert_eq!(list, [JobStatus { id: 0, done: 0, total: 2, current: ops[0].clone() }]);
 
         progress.advance(1, &ops[1]);
         let (seen, list) = jobs.wait_for_change(seen).unwrap();

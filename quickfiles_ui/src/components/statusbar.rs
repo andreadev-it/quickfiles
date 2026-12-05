@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use gpui::{AppContext, AsyncApp, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Task, WeakEntity, Window, div};
 use quickfiles_core::config::SortOrder;
 use quickfiles_core::files::{ItemDetails, QuickItem};
-use quickfiles_core::protocol::Job;
+use quickfiles_core::protocol::JobStatus;
 use crate::structs::{Theme, ThemeExtension};
 use crate::components::{OperationsDismissed, OperationsPopup, ProgressRing, button, icon};
 use crate::features::operations::jobs_percent;
@@ -18,7 +18,7 @@ pub struct StatusBar {
     /// Replacing it drops the request for the previous item
     inspect_task: Task<()>,
     /// The file operations running, from every window
-    jobs: Entity<Vec<Job>>,
+    jobs: Entity<Vec<JobStatus>>,
     operations: Option<OpenOperations>,
     /// Where the press that closed the operations was: the same press on the
     /// indicator must not open them again

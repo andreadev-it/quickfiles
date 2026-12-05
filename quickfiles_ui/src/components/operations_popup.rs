@@ -1,7 +1,7 @@
 //! The file operations running, listed above the status bar.
 
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Subscription, Window, div, px};
-use quickfiles_core::protocol::Job;
+use quickfiles_core::protocol::JobStatus;
 use crate::components::{ProgressBar, icon, tooltip_box};
 use crate::daemon;
 use crate::features::operations::{job_subject, job_verb, jobs_percent};
@@ -17,7 +17,7 @@ pub struct OperationsDismissed;
 /// Focused while open, it closes with Escape or `q`, or when the focus leaves it.
 pub struct OperationsPopup {
     focus_handle: FocusHandle,
-    jobs: Entity<Vec<Job>>,
+    jobs: Entity<Vec<JobStatus>>,
     _focus_out: Subscription,
 }
 
