@@ -2,7 +2,8 @@
 # the last build of main from the GitHub releases, added to the user's PATH, with a
 # Start menu shortcut. No administrator rights needed.
 #   .\install.ps1              install or update
-#   .\install.ps1 -Uninstall   remove what the install added (markers, config and themes are kept)
+#   .\install.ps1 -Uninstall   remove quickfiles; asks whether to also delete the configuration,
+#                              themes, markers and logs (the default) or keep them
 # Also works without a local copy:
 #   irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1))) -Uninstall
@@ -24,6 +25,15 @@ $Asset = 'quickfiles-windows-x86_64.zip'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\quickfiles'
 $Binary = Join-Path $InstallDir 'quickfiles.exe'
 $Shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'quickfiles.lnk'
+
+# Where quickfiles keeps the user's files, as the directories crate places them for
+# ProjectDirs::from("it", "andreadev", "quickfiles"): configuration, keymap, themes, markers
+# and recent commands in the roaming folder, logs in the local one
+$VendorDirs = @(
+    (Join-Path $env:APPDATA 'andreadev'),
+    (Join-Path $env:LOCALAPPDATA 'andreadev')
+)
+$UserDirs = @($VendorDirs | ForEach-Object { Join-Path $_ 'quickfiles' })
 
 function Get-QuickfilesProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'quickfiles.exe'" |
@@ -83,8 +93,39 @@ function Test-SamePath([string]$A, [string]$B) {
     return [Environment]::ExpandEnvironmentVariables($A).TrimEnd('\') -ieq $B.TrimEnd('\')
 }
 
+# Deleting everything is the default; without a console to ask on, the default applies
+function Test-DeleteUserFiles {
+    $choices = [System.Management.Automation.Host.ChoiceDescription[]]@(
+        (New-Object System.Management.Automation.Host.ChoiceDescription '&Yes', 'Remove everything: the app, its configuration, themes, markers and logs.'),
+        (New-Object System.Management.Automation.Host.ChoiceDescription '&No', 'Remove only the app, keeping the configuration, themes and markers for a later install.')
+    )
+    try {
+        return $Host.UI.PromptForChoice('Uninstall quickfiles', 'Delete the configuration, themes, markers and logs too?', $choices, 0) -eq 0
+    }
+    catch {
+        Write-Host 'No console to ask on: deleting the configuration, themes and markers too.'
+        return $true
+    }
+}
+
 function Uninstall-Quickfiles {
+    # First, so that a cancelled stop leaves everything as it was, and so that the logs are no longer in use
     Stop-Quickfiles
+    $deleteUserFiles = Test-DeleteUserFiles
+    if ($deleteUserFiles) {
+        foreach ($dir in $UserDirs) {
+            if (Test-Path $dir) {
+                Remove-Item -Recurse -Force $dir
+                Write-Host "removed '$dir'"
+            }
+        }
+        # The vendor folders only hold quickfiles: removed when nothing else is left in them
+        foreach ($dir in $VendorDirs) {
+            if ((Test-Path $dir) -and -not (Get-ChildItem $dir -Force)) {
+                Remove-Item -Force $dir
+            }
+        }
+    }
     foreach ($file in @($Binary, $Shortcut)) {
         if (Test-Path $file) {
             Remove-Item -Force $file
@@ -100,7 +141,12 @@ function Uninstall-Quickfiles {
         Set-UserPath $kept
         Write-Host "removed '$InstallDir' from PATH"
     }
-    Write-Host 'quickfiles removed.'
+    if ($deleteUserFiles) {
+        Write-Host 'quickfiles removed, with its configuration, themes and markers.'
+    }
+    else {
+        Write-Host 'quickfiles removed; the configuration, themes and markers are kept.'
+    }
 }
 
 function Install-Quickfiles {

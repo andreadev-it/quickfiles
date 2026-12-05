@@ -2,7 +2,8 @@
 # Installs quickfiles for the current user only, in ~/.local: the last build of main
 # from the GitHub releases, plus the desktop file, the icon and the man page from the repo.
 #   ./install.sh              install or update
-#   ./install.sh --uninstall  remove what the install added (markers, config and themes are kept)
+#   ./install.sh --uninstall  remove quickfiles; asks whether to also delete the configuration,
+#                             themes, markers and logs (the default) or keep them
 # Also works without a local copy:
 #   curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash -s -- --uninstall
@@ -23,6 +24,14 @@ desktop_file="$apps_dir/quickfiles.desktop"
 icon_file="$icons_dir/quickfiles.svg"
 man_file="$man_dir/quickfiles.1"
 
+# Where quickfiles keeps the user's files: configuration, keymap and themes; markers and
+# recent commands; logs
+user_dirs=(
+    "${XDG_CONFIG_HOME:-$HOME/.config}/quickfiles"
+    "$data_dir/quickfiles"
+    "${XDG_STATE_HOME:-$HOME/.local/state}/quickfiles"
+)
+
 # Without them, the menu may show the new entry or icon only after logging in again
 refresh_caches() {
     if command -v update-desktop-database >/dev/null; then
@@ -33,10 +42,45 @@ refresh_caches() {
     fi
 }
 
+# Deleting everything is the default; without a terminal to ask on, the default applies
+wants_user_files_deleted() {
+    local answer=""
+    # Through a pipe (curl | bash) standard input is the script itself, so the answer is read from the terminal
+    if ! { exec 3</dev/tty; } 2>/dev/null; then
+        echo "No terminal to ask on: deleting the configuration, themes and markers too."
+        return 0
+    fi
+    echo "Delete the configuration, themes, markers and logs too?"
+    echo "  Y: remove everything (default)"
+    echo "  n: remove only the app and keep them, for a later install"
+    read -r -p "[Y/n] " answer <&3 || true
+    exec 3<&-
+    case "$answer" in
+        [nN]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 uninstall() {
+    local delete_user_files=false
+    if wants_user_files_deleted; then
+        delete_user_files=true
+    fi
     rm -fv "$binary" "$desktop_file" "$icon_file" "$man_file"
+    if [ "$delete_user_files" = true ]; then
+        for dir in "${user_dirs[@]}"; do
+            if [ -d "$dir" ]; then
+                rm -rf "$dir"
+                echo "removed '$dir'"
+            fi
+        done
+    fi
     refresh_caches
-    echo "quickfiles removed."
+    if [ "$delete_user_files" = true ]; then
+        echo "quickfiles removed, with its configuration, themes and markers."
+    else
+        echo "quickfiles removed; the configuration, themes and markers are kept."
+    fi
 }
 
 download() {
