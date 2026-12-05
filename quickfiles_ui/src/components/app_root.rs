@@ -5,6 +5,7 @@ use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
 use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
 use crate::features::help::OpenHelp;
+use crate::features::operations::ToggleOperations;
 use crate::components::HelpDialog;
 use crate::features::toasts::{ToastExtension, toasts};
 use crate::features::tabs::TabExtension;
@@ -152,6 +153,10 @@ impl AppRoot {
         self.show_centered_modal(help, window, cx);
     }
 
+    fn toggle_operations(&mut self, _: &ToggleOperations, window: &mut Window, cx: &mut Context<Self>) {
+        self.statusbar_view.update(cx, |statusbar, cx| statusbar.toggle_operations(window, cx));
+    }
+
     /// The modal over a backdrop that dismisses it when clicked.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -212,6 +217,7 @@ impl Render for AppRoot {
             .on_action(cx.listener(Self::open_marker_picker))
             .on_action(cx.listener(Self::open_command_palette))
             .on_action(cx.listener(Self::open_help))
+            .on_action(cx.listener(Self::toggle_operations))
             .relative()
             .flex()
             .flex_col()

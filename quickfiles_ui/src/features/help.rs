@@ -46,6 +46,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             (&["c"], "Clear the clipboard"),
             (&["Y"], "Copy the path to the system clipboard"),
             (&["delete"], "Delete"),
+            (&["ctrl-j"], "Operations running"),
             (&["a"], "Create a file, or a folder ending with /"),
             (&["f2"], "Rename"),
             (&["s"], "Rename from an empty name"),

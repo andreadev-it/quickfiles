@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use gpui::{App, AsyncApp, ExternalPaths, FileDragPaths, InteractiveElement, Styled, Window};
 use crate::structs::ThemeExtension;
+use quickfiles_core::protocol::FileOp;
 use crate::daemon;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::structs::{ClipboardOperation, StateExtension};
@@ -37,7 +38,7 @@ pub fn receive_drops<E: InteractiveElement + Styled>(panel: E, on_drop: impl Fn(
 }
 
 /// Asks the daemon to move or copy `paths` into `destination`, skipping the
-/// ones already there. Moved items leave the clipboard, and the ones that
+/// ones already there: it does them all even if the app closes meanwhile. Moved items leave the clipboard, and the ones that
 /// can't be put there are shown in a single toast.
 pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation: ClipboardOperation, cx: &mut AsyncApp) {
     // A root has no name: it can't be put inside another folder
@@ -46,12 +47,19 @@ pub async fn transfer_into(destination: PathBuf, paths: Vec<PathBuf>, operation:
         .filter_map(|from| Some((destination.join(from.file_name()?), from)))
         .collect();
     let total = transfers.len();
+    let ops = transfers.iter()
+        .map(|(to, from)| {
+            let (from, to) = (from.clone(), to.clone());
+            match operation {
+                ClipboardOperation::Cut => FileOp::Move { from, to, overwrite: false },
+                ClipboardOperation::Copy => FileOp::Copy { from, to, overwrite: false },
+            }
+        })
+        .collect();
+    let mut results = cx.update(|cx| daemon::file_ops(ops, cx));
     let mut failures = Vec::new();
-    for (to, from) in transfers {
-        let result = match operation {
-            ClipboardOperation::Cut => daemon::move_item(from.clone(), to, false, cx).await,
-            ClipboardOperation::Copy => daemon::copy(from.clone(), to, false, cx).await,
-        };
+    for (_, from) in transfers {
+        let Some(result) = results.next().await else { break };
         match result {
             Ok(()) if operation == ClipboardOperation::Cut => {
                 cx.update(|cx| cx.update_state(|state, cx| state.remove_from_clipboard(&from, cx)));

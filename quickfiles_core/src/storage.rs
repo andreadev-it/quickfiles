@@ -22,10 +22,19 @@ pub trait Storage {
     fn walk(&self, root: &Path, options: &WalkOptions, on_items: &(dyn Fn(Vec<WalkedItem>) -> bool + Sync)) -> Result<bool, LoadDirError>;
 
     /// Moves or renames a file or folder. Without `overwrite` an existing `to` is an error.
-    fn move_item(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError>;
+    /// When the content has to be copied, like to another disk, `on_file_copied` is called as by `copy`.
+    fn move_item(&self, from: &Path, to: &Path, overwrite: bool, on_file_copied: &dyn Fn()) -> Result<(), FileOpError>;
 
     /// Copies a file, or a folder with all its content. Without `overwrite` an existing `to` is an error.
-    fn copy(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError>;
+    /// `on_file_copied` is called after each file, link included.
+    fn copy(&self, from: &Path, to: &Path, overwrite: bool, on_file_copied: &dyn Fn()) -> Result<(), FileOpError>;
+
+    /// How many files copying `path` copies: the item itself, or what a folder holds; links count as files.
+    /// What can't be read counts as nothing.
+    fn count_files(&self, path: &Path) -> u64;
+
+    /// Whether moving `from` to `to` only renames it, without copying the content.
+    fn moves_by_renaming(&self, from: &Path, to: &Path) -> bool;
 
     /// Creates an empty file, or a folder when `is_dir`, at `relative` inside
     /// `folder`, with the folders before it that are missing. An existing item

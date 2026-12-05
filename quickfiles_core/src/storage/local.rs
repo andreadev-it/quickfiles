@@ -101,7 +101,7 @@ impl Storage for LocalFs {
         Ok(truncated.into_inner())
     }
 
-    fn move_item(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError> {
+    fn move_item(&self, from: &Path, to: &Path, overwrite: bool, on_file_copied: &dyn Fn()) -> Result<(), FileOpError> {
         if same_item(from, to) {
             // Only the case of the name changes, on a file system that ignores it
             return Ok(fs::rename(from, to)?);
@@ -110,17 +110,42 @@ impl Storage for LocalFs {
         clear_destination(to, overwrite)?;
         match fs::rename(from, to) {
             Err(e) if e.kind() == ErrorKind::CrossesDevices => {
-                copy_item(from, to)?;
+                copy_item(from, to, on_file_copied)?;
                 remove_item(from)
             }
             result => Ok(result?),
         }
     }
 
-    fn copy(&self, from: &Path, to: &Path, overwrite: bool) -> Result<(), FileOpError> {
+    fn copy(&self, from: &Path, to: &Path, overwrite: bool, on_file_copied: &dyn Fn()) -> Result<(), FileOpError> {
         check_not_inside(from, to)?;
         clear_destination(to, overwrite)?;
-        copy_item(from, to)
+        copy_item(from, to, on_file_copied)
+    }
+
+    fn count_files(&self, path: &Path) -> u64 {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_dir() => count_folder_files(path),
+            Ok(_) => 1,
+            Err(_) => 0,
+        }
+    }
+
+    fn moves_by_renaming(&self, from: &Path, to: &Path) -> bool {
+        let Some(folder) = to.parent() else { return false };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            match (fs::symlink_metadata(from), fs::metadata(folder)) {
+                (Ok(from), Ok(folder)) => from.dev() == folder.dev(),
+                _ => false,
+            }
+        }
+        // The same drive, by its letter or share
+        #[cfg(not(unix))]
+        {
+            from.components().next() == folder.components().next()
+        }
     }
 
     fn create_item(&self, base_folder: &Path, new_path: &Path, is_dir: bool) -> Result<(), FileOpError> {
@@ -300,11 +325,23 @@ fn remove_item(path: &Path) -> Result<(), FileOpError> {
     Ok(())
 }
 
+/// The files inside `folder`, read without the metadata of each: only their kind.
+fn count_folder_files(folder: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(folder) else { return 0 };
+    entries.flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => count_folder_files(&entry.path()),
+            _ => 1,
+        })
+        .sum()
+}
+
 /// Links are copied as links, without following them, where the system allows it.
-fn copy_item(from: &Path, to: &Path) -> Result<(), FileOpError> {
+fn copy_item(from: &Path, to: &Path, on_file_copied: &dyn Fn()) -> Result<(), FileOpError> {
     #[cfg(unix)]
     if fs::symlink_metadata(from)?.is_symlink() {
         std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
+        on_file_copied();
         return Ok(());
     }
     // Elsewhere creating links needs privileges the user may lack: the copy gets their content
@@ -312,10 +349,11 @@ fn copy_item(from: &Path, to: &Path) -> Result<(), FileOpError> {
         fs::create_dir(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
-            copy_item(&entry.path(), &to.join(entry.file_name()))?;
+            copy_item(&entry.path(), &to.join(entry.file_name()), on_file_copied)?;
         }
     } else {
         fs::copy(from, to)?;
+        on_file_copied();
     }
     Ok(())
 }
@@ -349,14 +387,31 @@ mod tests {
         fs::write(&a, "a").unwrap();
         fs::write(&b, "b").unwrap();
 
-        assert_eq!(LocalFs.move_item(&a, &b, false), Err(FileOpError::AlreadyExists));
-        assert_eq!(LocalFs.copy(&a, &b, false), Err(FileOpError::AlreadyExists));
+        assert_eq!(LocalFs.move_item(&a, &b, false, &|| {}), Err(FileOpError::AlreadyExists));
+        assert_eq!(LocalFs.copy(&a, &b, false, &|| {}), Err(FileOpError::AlreadyExists));
         assert_eq!(LocalFs.create_item(&dir.0, Path::new("b"), false), Err(FileOpError::AlreadyExists));
         assert_eq!(fs::read_to_string(&b).unwrap(), "b");
 
-        LocalFs.move_item(&a, &b, true).unwrap();
+        LocalFs.move_item(&a, &b, true, &|| {}).unwrap();
         assert!(!a.exists());
         assert_eq!(fs::read_to_string(&b).unwrap(), "a");
+    }
+
+    #[test]
+    fn a_copy_reports_each_file_counted_before() {
+        let dir = TestDir::new("count");
+        let source = dir.0.join("source");
+        fs::create_dir_all(source.join("inner/empty")).unwrap();
+        fs::write(source.join("a"), "").unwrap();
+        fs::write(source.join("inner/b"), "").unwrap();
+        assert_eq!(LocalFs.count_files(&source), 2);
+        assert_eq!(LocalFs.count_files(&source.join("a")), 1);
+        assert_eq!(LocalFs.count_files(&dir.0.join("missing")), 0);
+
+        let copied = std::cell::Cell::new(0);
+        LocalFs.copy(&source, &dir.0.join("copy"), false, &|| copied.set(copied.get() + 1)).unwrap();
+        assert_eq!(copied.get(), 2);
+        assert!(LocalFs.moves_by_renaming(&source, &dir.0.join("moved")));
     }
 
     #[test]
@@ -366,7 +421,7 @@ mod tests {
         fs::create_dir_all(source.join("inner")).unwrap();
         fs::write(source.join("inner/file"), "content").unwrap();
 
-        LocalFs.copy(&source, &copy, false).unwrap();
+        LocalFs.copy(&source, &copy, false, &|| {}).unwrap();
         assert_eq!(fs::read_to_string(copy.join("inner/file")).unwrap(), "content");
 
         LocalFs.delete(&copy).unwrap();
@@ -381,9 +436,9 @@ mod tests {
         fs::create_dir(&source).unwrap();
 
         let inside = source.join("copy");
-        assert_eq!(LocalFs.copy(&source, &inside, false), Err(FileOpError::DestinationInsideSource));
-        assert_eq!(LocalFs.move_item(&source, &inside, false), Err(FileOpError::DestinationInsideSource));
-        assert_eq!(LocalFs.copy(&source, &source, true), Err(FileOpError::DestinationInsideSource));
+        assert_eq!(LocalFs.copy(&source, &inside, false, &|| {}), Err(FileOpError::DestinationInsideSource));
+        assert_eq!(LocalFs.move_item(&source, &inside, false, &|| {}), Err(FileOpError::DestinationInsideSource));
+        assert_eq!(LocalFs.copy(&source, &source, true, &|| {}), Err(FileOpError::DestinationInsideSource));
         assert!(source.exists());
     }
 
@@ -393,7 +448,7 @@ mod tests {
         let file = dir.0.join("file");
         fs::write(&file, "content").unwrap();
 
-        LocalFs.move_item(&file, &file, true).unwrap();
+        LocalFs.move_item(&file, &file, true, &|| {}).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "content");
     }
 
@@ -406,7 +461,7 @@ mod tests {
         fs::write(target.join("file"), "content").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        LocalFs.copy(&link, &copy, false).unwrap();
+        LocalFs.copy(&link, &copy, false, &|| {}).unwrap();
         assert!(fs::symlink_metadata(&copy).unwrap().is_symlink());
 
         LocalFs.delete(&link).unwrap();
@@ -542,6 +597,6 @@ mod tests {
         let missing = dir.0.join("missing");
         assert_eq!(LocalFs.delete(&missing), Err(FileOpError::NotFound));
         assert_eq!(LocalFs.trash(&missing), Err(FileOpError::NotFound));
-        assert_eq!(LocalFs.move_item(&missing, &dir.0.join("to"), false), Err(FileOpError::NotFound));
+        assert_eq!(LocalFs.move_item(&missing, &dir.0.join("to"), false, &|| {}), Err(FileOpError::NotFound));
     }
 }

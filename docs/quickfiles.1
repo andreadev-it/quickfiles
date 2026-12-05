@@ -1,4 +1,4 @@
-.TH QUICKFILES 1 "2026-12-03" "quickfiles 0.1.0" "User Commands"
+.TH QUICKFILES 1 "2026-12-05" "quickfiles 0.1.0" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
@@ -36,6 +36,8 @@ The files are read, changed and watched by a background process, the daemon,
 that
 .B quickfiles
 starts by itself when needed.
+Copies, moves and deletions go on in the daemon even after every window is closed.
+The daemon stops by itself after a minute with no window open and no operation left.
 .SH OPTIONS
 .TP
 .I folder
@@ -266,6 +268,21 @@ skips the items already in the destination folder.
 After a cut the moved items leave the clipboard; after a copy they stay, and
 can be pasted again elsewhere.
 Files and folders can also be dragged with the mouse.
+.TP 16
+.B ctrl\-j
+Shows or hides the operations running.
+.PP
+Copies, moves and deletions run in the daemon: while they last, the status bar
+shows their progress, in every window.
+The progress counts the files copied, those inside folders included; an item
+moved within the same disk, trashed or deleted counts as one.
+Clicking it, or
+.BR ctrl\-j ,
+opens the list of the operations, each with the item it is changing.
+.BR escape ,
+.BR q ,
+.B ctrl\-j
+again or a click elsewhere close it.
 .SS Creating and renaming
 .TP 16
 .B a

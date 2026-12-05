@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::io::{self, BufReader, ErrorKind};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
-use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, SendHalf, Stream, prelude::*};
+use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
 use crate::handlers;
+use crate::jobs::Jobs;
 
 // In development a rebuilt UI must not find the old daemon still running
 const IDLE_TIMEOUT: Duration = if cfg!(debug_assertions) {
@@ -16,9 +17,13 @@ const IDLE_TIMEOUT: Duration = if cfg!(debug_assertions) {
     Duration::from_secs(60)
 };
 const ACCEPT_INTERVAL: Duration = Duration::from_millis(200);
+/// Many small files change the jobs very often: the clients hear of their progress at most
+/// this often, and of a job starting or ending at once
+const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 
-/// Answers the clients until none has been connected for a while (a minute in release). Returns at
-/// once when a daemon of the same version is already running.
+/// Answers the clients until it has been idle for a while (a minute in release): no client
+/// connected and no request still being answered, like file operations left by a client that
+/// closed. Returns at once when a daemon of the same version is already running.
 pub fn run() -> io::Result<()> {
     serve(socket_name()?, IDLE_TIMEOUT)
 }
@@ -38,15 +43,19 @@ fn serve(name: Name<'static>, idle_timeout: Duration) -> io::Result<()> {
     // Polling the listener lets the loop also notice when it has been idle long enough
     listener.set_nonblocking(ListenerNonblockingMode::Accept)?;
 
-    let connections = Arc::new(AtomicUsize::new(0));
+    let shared = Arc::new(Shared::default());
+    let broadcaster = {
+        let shared = shared.clone();
+        thread::spawn(move || broadcast_jobs(&shared))
+    };
     let mut idle_since = Some(Instant::now());
     loop {
         match listener.accept() {
             Ok(stream) => {
-                connections.fetch_add(1, Ordering::SeqCst);
-                let guard = ConnectionGuard(connections.clone());
+                let guard = Shared::start(&shared);
+                let shared = shared.clone();
                 thread::spawn(move || {
-                    serve_client(stream);
+                    serve_client(stream, &shared);
                     drop(guard);
                 });
             }
@@ -54,31 +63,91 @@ fn serve(name: Name<'static>, idle_timeout: Duration) -> io::Result<()> {
             Err(e) => log::error!("Could not accept a client: {e}"),
         }
 
-        if connections.load(Ordering::SeqCst) > 0 {
+        if shared.activity.load(Ordering::SeqCst) > 0 {
             idle_since = None;
         } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= idle_timeout {
+            shared.jobs.close();
+            let _ = broadcaster.join();
             return Ok(());
         }
     }
 }
 
-/// Counts a connection until its thread ends, however it ends.
-struct ConnectionGuard(Arc<AtomicUsize>);
+/// What the threads of the clients share.
+#[derive(Default)]
+struct Shared {
+    /// The clients connected and the requests still being answered apart:
+    /// the daemon is idle when there are none
+    activity: AtomicUsize,
+    jobs: Jobs,
+    /// Where to send the jobs to each client connected
+    clients: Mutex<HashMap<u64, Arc<Mutex<SendHalf>>>>,
+    next_client: AtomicU64,
+}
 
-impl Drop for ConnectionGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+impl Shared {
+    /// Counts one more activity until the guard is dropped, however its thread ends.
+    fn start(this: &Arc<Self>) -> ActivityGuard {
+        this.activity.fetch_add(1, Ordering::SeqCst);
+        ActivityGuard(this.clone())
     }
+
+    /// Sends the jobs to `writer`, then each time they change until removed.
+    fn add_client(&self, writer: Arc<Mutex<SendHalf>>) -> u64 {
+        let id = self.next_client.fetch_add(1, Ordering::Relaxed);
+        let mut clients = lock(&self.clients);
+        let (_, jobs) = self.jobs.snapshot();
+        notify(&writer, &Response::Jobs { jobs });
+        clients.insert(id, writer);
+        id
+    }
+
+    fn remove_client(&self, id: u64) {
+        lock(&self.clients).remove(&id);
+    }
+}
+
+struct ActivityGuard(Arc<Shared>);
+
+impl Drop for ActivityGuard {
+    fn drop(&mut self) {
+        self.0.activity.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Sends the jobs to every client each time they change, until they are closed.
+fn broadcast_jobs(shared: &Shared) {
+    let (mut seen, _) = shared.jobs.snapshot();
+    while let Some((version, jobs)) = shared.jobs.wait_for_change(seen) {
+        seen = version;
+        let response = Response::Jobs { jobs };
+        for writer in lock(&shared.clients).values() {
+            notify(writer, &response);
+        }
+        shared.jobs.wait_for_start_or_end(seen, BROADCAST_INTERVAL);
+    }
+}
+
+/// Sends news nobody asked for: a client that can't get them is leaving, and
+/// its own thread notices.
+fn notify(writer: &Mutex<SendHalf>, response: &Response) {
+    let _ = send(&mut *lock(writer), response);
 }
 
 /// Answers the requests of a client until it disconnects: one at a time,
 /// except the slow ones, each answered on its own thread until it ends or
-/// the client cancels it.
-fn serve_client(stream: Stream) {
+/// the client cancels it. Those keep the daemon busy after the client leaves.
+/// The client also hears of the jobs while connected.
+fn serve_client(stream: Stream, shared: &Arc<Shared>) {
     let (receiver, sender) = stream.split();
-    let mut reader = BufReader::new(receiver);
-    // Shared with the threads of the slow requests, so the answers don't mix
+    // Shared with the threads of the slow requests and the jobs' news, so the messages don't mix
     let writer = Arc::new(Mutex::new(sender));
+    let client = shared.add_client(writer.clone());
+    answer_requests(BufReader::new(receiver), &writer, shared);
+    shared.remove_client(client);
+}
+
+fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>>, shared: &Arc<Shared>) {
     // The slow requests still running, each with the flag that cancels it
     let running: Arc<Mutex<HashMap<RequestId, Arc<AtomicBool>>>> = Arc::default();
     loop {
@@ -95,15 +164,25 @@ fn serve_client(stream: Stream) {
                 cancelled.store(true, Ordering::Relaxed);
             }
         } else if request.is_slow() {
-            let (writer, running) = (writer.clone(), running.clone());
+            let (writer, running, shared) = (writer.clone(), running.clone(), shared.clone());
             let id = request.id();
             let cancelled = Arc::new(AtomicBool::new(false));
             lock(&running).insert(id, cancelled.clone());
+            let guard = Shared::start(&shared);
             thread::spawn(move || {
-                handlers::handle(request, &LocalFs, &|response| !cancelled.load(Ordering::Relaxed) && answer(&writer, response));
+                // After a failed answer the client is gone: the rest would fail too
+                let respond = |response| {
+                    let sent = !cancelled.load(Ordering::Relaxed) && answer(&writer, response);
+                    if !sent {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                    sent
+                };
+                handlers::handle(request, &LocalFs, &shared.jobs, &respond);
                 lock(&running).remove(&id);
+                drop(guard);
             });
-        } else if !handlers::handle(request, &LocalFs, &|response| answer(&writer, response)) {
+        } else if !handlers::handle(request, &LocalFs, &shared.jobs, &|response| answer(writer, response)) {
             return;
         }
     }
@@ -130,6 +209,7 @@ mod tests {
     use super::*;
     use interprocess::local_socket::{GenericNamespaced, ToNsName};
     use quickfiles_core::files::WalkOptions;
+    use quickfiles_core::protocol::FileOp;
 
     fn test_name(test: &str) -> Name<'static> {
         format!("quickfiles-test-{}-{test}.sock", std::process::id())
@@ -148,6 +228,16 @@ mod tests {
         panic!("the server didn't start");
     }
 
+    /// The next answer, skipping the jobs sent to every client.
+    fn receive_answer(stream: &Stream) -> Response {
+        loop {
+            match receive(&mut &*stream).unwrap() {
+                Response::Jobs { .. } => {}
+                response => return response,
+            }
+        }
+    }
+
     #[test]
     fn answers_list_dir_then_stops_when_idle() {
         let name = test_name("list-dir");
@@ -161,7 +251,7 @@ mod tests {
 
         let stream = connect(&name);
         send(&mut &stream, &Request::ListDir { id: 3, path: folder.clone() }).unwrap();
-        let Response::ListDir { id, result } = receive(&mut &stream).unwrap() else {
+        let Response::ListDir { id, result } = receive_answer(&stream) else {
             panic!("expected a ListDir response");
         };
         assert_eq!(id, 3);
@@ -174,7 +264,7 @@ mod tests {
         send(&mut &stream, &Request::Walk { id: 4, root: folder.clone(), options }).unwrap();
         let mut found = 0;
         loop {
-            let Response::Walk { id, result } = receive(&mut &stream).unwrap() else {
+            let Response::Walk { id, result } = receive_answer(&stream) else {
                 panic!("expected a Walk response");
             };
             assert_eq!(id, 4);
@@ -187,6 +277,89 @@ mod tests {
         assert_eq!(found, 2);
 
         drop(stream);
+        server.join().unwrap().unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn finishes_file_ops_after_the_client_leaves() {
+        let name = test_name("file-ops");
+        let server = {
+            let name = name.clone();
+            thread::spawn(move || serve(name, Duration::from_millis(500)))
+        };
+
+        let folder = std::env::temp_dir().join(format!("quickfiles-test-ops-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // Big enough that the client is gone long before the last copy
+        let content = vec![7u8; 4 * 1024 * 1024];
+        let ops: Vec<FileOp> = (0..20)
+            .map(|i| {
+                let from = folder.join(format!("{i}.bin"));
+                std::fs::write(&from, &content).unwrap();
+                FileOp::Copy { from, to: folder.join(format!("{i}.copy")), overwrite: false }
+            })
+            .collect();
+
+        let stream = connect(&name);
+        send(&mut &stream, &Request::FileOps { id: 1, ops }).unwrap();
+        drop(stream);
+
+        // The server stops only once idle: after the last copy
+        server.join().unwrap().unwrap();
+        for i in 0..20 {
+            assert_eq!(std::fs::metadata(folder.join(format!("{i}.copy"))).unwrap().len(), content.len() as u64);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn every_client_hears_of_the_jobs() {
+        let name = test_name("jobs");
+        let server = {
+            let name = name.clone();
+            thread::spawn(move || serve(name, Duration::from_millis(500)))
+        };
+
+        let folder = std::env::temp_dir().join(format!("quickfiles-test-jobs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let content = vec![7u8; 4 * 1024 * 1024];
+        let ops: Vec<FileOp> = (0..10)
+            .map(|i| {
+                let from = folder.join(format!("{i}.bin"));
+                std::fs::write(&from, &content).unwrap();
+                FileOp::Copy { from, to: folder.join(format!("{i}.copy")), overwrite: false }
+            })
+            .collect();
+
+        let asking = connect(&name);
+        let watching = connect(&name);
+        // Each client hears of the jobs as soon as it connects: none yet
+        for stream in [&asking, &watching] {
+            assert!(matches!(receive(&mut &*stream).unwrap(), Response::Jobs { jobs } if jobs.is_empty()));
+        }
+        send(&mut &asking, &Request::FileOps { id: 1, ops }).unwrap();
+
+        // The other client sees the job, then sees it end
+        let mut seen_running = false;
+        loop {
+            let Response::Jobs { jobs } = receive(&mut &watching).unwrap() else {
+                panic!("expected only jobs");
+            };
+            match jobs.as_slice() {
+                [] if seen_running => break,
+                [] => {}
+                [job] => {
+                    assert_eq!(job.total, 10);
+                    seen_running = true;
+                }
+                jobs => panic!("expected one job, got {jobs:?}"),
+            }
+        }
+
+        drop((asking, watching));
         server.join().unwrap().unwrap();
         std::fs::remove_dir_all(folder).unwrap();
     }

@@ -1,9 +1,11 @@
 use std::path::PathBuf;
-use gpui::{AsyncApp, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, WeakEntity, Window, div};
+use gpui::{AppContext, AsyncApp, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Task, WeakEntity, Window, div};
 use quickfiles_core::config::SortOrder;
 use quickfiles_core::files::{ItemDetails, QuickItem};
+use quickfiles_core::protocol::JobStatus;
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::{button, icon};
+use crate::components::{OperationsDismissed, OperationsPopup, ProgressRing, button, icon};
+use crate::features::operations::jobs_percent;
 use crate::features::help::OpenHelp;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::daemon;
@@ -15,6 +17,20 @@ pub struct StatusBar {
     details: Option<ItemDetails>,
     /// Replacing it drops the request for the previous item
     inspect_task: Task<()>,
+    /// The file operations running, from every window
+    jobs: Entity<Vec<JobStatus>>,
+    operations: Option<OpenOperations>,
+    /// Where the press that closed the operations was: the same press on the
+    /// indicator must not open them again
+    closed_at: Option<Point<Pixels>>,
+}
+
+/// The popup of the operations, while open.
+struct OpenOperations {
+    popup: Entity<OperationsPopup>,
+    /// Focused again when the popup closes
+    previous_focus: Option<FocusHandle>,
+    _dismissed: Subscription,
 }
 
 impl StatusBar {
@@ -23,10 +39,82 @@ impl StatusBar {
         cx.subscribe(&cur_folder, |this, _, SelectedItemChanged(item), cx| {
             this.inspect(item.as_ref(), cx);
         }).detach();
+        let jobs = daemon::jobs(cx);
+        cx.observe(&jobs, |_, _, cx| cx.notify()).detach();
         let selected = cur_folder.read(cx).selected_item(cx);
-        let mut view = Self { cur_folder, details: None, inspect_task: Task::ready(()) };
+        let mut view = Self {
+            cur_folder,
+            details: None,
+            inspect_task: Task::ready(()),
+            jobs,
+            operations: None,
+            closed_at: None,
+        };
         view.inspect(selected.as_ref(), cx);
         view
+    }
+
+    /// Shows the operations running above the status bar, focused, or hides them.
+    pub fn toggle_operations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.operations.is_some() {
+            self.close_operations(window, cx);
+            return;
+        }
+        let popup = cx.new(|cx| OperationsPopup::new(window, cx));
+        let previous_focus = window.focused(cx);
+        window.focus(&popup.focus_handle(cx), cx);
+        self.operations = Some(OpenOperations {
+            _dismissed: cx.subscribe_in(&popup, window, |this, _, _: &OperationsDismissed, window, cx| this.close_operations(window, cx)),
+            popup,
+            previous_focus,
+        });
+        cx.notify();
+    }
+
+    /// Hides the operations; the focus goes back where it was, unless it has
+    /// already moved elsewhere, like to an item clicked.
+    fn close_operations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.operations.take() else { return };
+        if open.popup.focus_handle(cx).contains_focused(window, cx)
+            && let Some(previous) = open.previous_focus
+        {
+            window.focus(&previous, cx);
+        }
+        cx.notify();
+    }
+
+    /// The progress of the operations, faded while there are none, and their
+    /// popup when open, which a press anywhere else closes.
+    fn render_operations(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let jobs = self.jobs.read(cx);
+        let indicator = div()
+            .id("statusbar-operations")
+            .flex()
+            .items_center()
+            .px_1()
+            .child(ProgressRing::new(jobs_percent(jobs)).disabled(jobs.is_empty()))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if this.closed_at.take() != Some(event.position) {
+                    this.toggle_operations(window, cx);
+                }
+            }));
+        let popup = self.operations.as_ref().map(|open| {
+            div()
+                .absolute()
+                .bottom_full()
+                .right_0()
+                .mb_1()
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.closed_at = Some(event.position);
+                    this.close_operations(window, cx);
+                }))
+                .child(open.popup.clone())
+        });
+        div()
+            .relative()
+            .child(indicator)
+            .children(popup)
     }
 
     // Asked again on every change, so that permissions changed outside the app show up
@@ -101,6 +189,7 @@ impl Render for StatusBar {
                     .gap_3()
                     .children(selection_count)
                     .children(item_count)
+                    .child(self.render_operations(cx))
                     .child(
                         button("statusbar-help")
                             .icon("question-mark")

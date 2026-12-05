@@ -62,6 +62,7 @@ mod tests {
             total: 0,
             available: 0,
             kind: DeviceKind::Unknown,
+            filesystem: String::new(),
         };
         let devices = [device("/"), device("/run/media/usb")];
         let name = |path: &str| device_containing(Path::new(path), &devices).map(|device| device.name.as_str());
