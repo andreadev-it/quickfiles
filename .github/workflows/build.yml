@@ -3,11 +3,13 @@ name: Build
 on:
   push:
     branches: [main]
+    # A version tag (v1.2.3) publishes that version
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
-# A newer push replaces the release, so a slower older run must not overwrite it
+# A newer push on main replaces the continuous release, so a slower older run must not overwrite it
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -99,12 +101,16 @@ jobs:
           name: quickfiles-${{ matrix.platform }}
           path: dist/*
 
-  # Rolling release: the "latest" tag always points to the last build of main,
-  # published only once every platform has built
+  # Two kinds of release, published only once every platform has built:
+  # - "continuous", a prerelease always replaced by the last build of main;
+  # - one per version tag (v1.2.3), never changed once published. GitHub marks the
+  #   highest version as Latest, and the install scripts download that one.
   release:
     needs: build
     # Pull requests and manual runs on other branches only build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,20 +119,46 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The whole history, to check that a version tag is on main
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Publish the "latest" release
+      - name: Publish the "continuous" release
+        if: github.ref == 'refs/heads/main'
         run: |
-          git tag -f latest
-          git push -f origin latest
-          notes="Build of ${GITHUB_SHA::7} from main."
-          if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --notes "$notes" --latest
-            gh release upload latest dist/* --clobber
+          git tag -f continuous
+          git push -f origin continuous
+          notes="Development build of ${GITHUB_SHA::7} from main. For a stable version, use the latest vX.Y.Z release."
+          if gh release view continuous >/dev/null 2>&1; then
+            gh release edit continuous --notes "$notes" --prerelease
+            gh release upload continuous dist/* --clobber
           else
-            gh release create latest dist/* --title "Latest build" --notes "$notes" --latest
+            gh release create continuous dist/* --title "Continuous build" --notes "$notes" --prerelease
           fi
+
+      - name: Check the version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="$GITHUB_REF_NAME"
+          crate_version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "quickfiles") | .version')
+          if [ "$tag" != "v$crate_version" ]; then
+            echo "::error::The tag $tag does not match the version in quickfiles/Cargo.toml ($crate_version)"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tag $tag is on a commit that is not on main"
+            exit 1
+          fi
+
+      # Without --clobber: a published version never changes, so a tag that already has a release fails here
+      - name: Publish the version release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "quickfiles ${GITHUB_REF_NAME#v}" --generate-notes

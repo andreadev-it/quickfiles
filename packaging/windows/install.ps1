@@ -1,14 +1,17 @@
 # Installs quickfiles for the current user only, in %LOCALAPPDATA%\Programs\quickfiles:
-# the last build of main from the GitHub releases, added to the user's PATH, with a
-# Start menu shortcut. No administrator rights needed.
-#   .\install.ps1              install or update
-#   .\install.ps1 -Uninstall   remove quickfiles; asks whether to also delete the configuration,
-#                              themes, markers and logs (the default) or keep them
+# a release from GitHub, added to the user's PATH, with a Start menu shortcut.
+# No administrator rights needed.
+#   .\install.ps1                    install or update to the latest version
+#   .\install.ps1 -Version v1.2.3    install that version; "continuous" is the last build of main
+#   .\install.ps1 -Uninstall         remove quickfiles; asks whether to also delete the configuration,
+#                                    themes, markers and logs (the default) or keep them
 # Also works without a local copy:
 #   irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1))) -Version v1.2.3
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1))) -Uninstall
 # Written for Windows PowerShell 5.1, the one every Windows 10 and 11 has, and works in PowerShell 7 too.
 param(
+    [string]$Version,
     [switch]$Uninstall
 )
 
@@ -19,7 +22,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'andreadev-it/quickfiles'
-$ReleaseUrl = "https://github.com/$Repo/releases/download/latest"
+# "1.2.3" is accepted for "v1.2.3"
+if ($Version -match '^\d') { $Version = "v$Version" }
+# Without a version, GitHub's releases/latest serves the highest one
+$ReleaseUrl = if ($Version) { "https://github.com/$Repo/releases/download/$Version" } else { "https://github.com/$Repo/releases/latest/download" }
+$ReleaseName = if ($Version) { $Version } else { 'latest version' }
 $Asset = 'quickfiles-windows-x86_64.zip'
 
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\quickfiles'
@@ -158,9 +165,14 @@ function Install-Quickfiles {
     $tmpDir = Join-Path ([IO.Path]::GetTempPath()) ("quickfiles-" + [Guid]::NewGuid())
     New-Item -ItemType Directory $tmpDir | Out-Null
     try {
-        Write-Host 'Downloading quickfiles...'
+        Write-Host "Downloading quickfiles ($ReleaseName)..."
         $zip = Join-Path $tmpDir $Asset
-        Invoke-WebRequest -UseBasicParsing -Uri "$ReleaseUrl/$Asset" -OutFile $zip
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$ReleaseUrl/$Asset" -OutFile $zip
+        }
+        catch {
+            throw "Could not download quickfiles ($ReleaseName): $($_.Exception.Message) The versions are listed at https://github.com/$Repo/releases"
+        }
         # Saved to a file: GitHub serves it as binary, so .Content would be a byte array
         Invoke-WebRequest -UseBasicParsing -Uri "$ReleaseUrl/$Asset.sha256" -OutFile "$zip.sha256"
         # Same format as sha256sum: the hash, two spaces, the file name
@@ -194,7 +206,7 @@ function Install-Quickfiles {
         Write-Host "Added '$InstallDir' to PATH: terminals opened from now on can run 'quickfiles'."
     }
 
-    Write-Host 'Installed:'
+    Write-Host "Installed quickfiles ($ReleaseName):"
     Write-Host "  $Binary"
     Write-Host "  $Shortcut"
 }

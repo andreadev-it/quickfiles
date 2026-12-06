@@ -24,13 +24,19 @@ A graphical file manager driven by the keyboard, with vim-style keys, counts and
 
 ### Linux (x86_64)
 
-Installs the latest build for the current user, in `~/.local`: the binary, the desktop entry, the icon and the man page.
+Installs the latest version for the current user, in `~/.local`: the binary, the desktop entry, the icon and the man page.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash
 ```
 
-Run it again to update. To uninstall:
+Run it again to update. To install a specific version, or `continuous` for the last build of `main`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash -s -- --version v1.2.3
+```
+
+To uninstall:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash -s -- --uninstall
@@ -40,13 +46,19 @@ The uninstall asks whether to also delete the configuration, the themes and the 
 
 ### Windows (x86_64)
 
-Installs the latest build for the current user, in `%LOCALAPPDATA%\Programs\quickfiles`, adds it to the user's `PATH` and creates a Start menu shortcut. No administrator rights are needed. In PowerShell:
+Installs the latest version for the current user, in `%LOCALAPPDATA%\Programs\quickfiles`, adds it to the user's `PATH` and creates a Start menu shortcut. No administrator rights are needed. In PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1 | iex
 ```
 
-Run it again to update. To uninstall:
+Run it again to update. To install a specific version, or `continuous` for the last build of `main`:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1))) -Version v1.2.3
+```
+
+To uninstall:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/windows/install.ps1))) -Uninstall
@@ -56,7 +68,9 @@ The uninstall asks whether to also delete the configuration, the themes and the 
 
 ### Prebuilt binaries
 
-Every commit on `main` is built and published as the [`latest` release](https://github.com/andreadev-it/quickfiles/releases/tag/latest): `quickfiles-linux-x86_64` and `quickfiles-windows-x86_64.zip`, each with its SHA-256 checksum.
+Each version is published as a [release](https://github.com/andreadev-it/quickfiles/releases/latest) with `quickfiles-linux-x86_64` and `quickfiles-windows-x86_64.zip`, each with its SHA-256 checksum.
+
+Every commit on `main` is also built and published as the [`continuous` prerelease](https://github.com/andreadev-it/quickfiles/releases/tag/continuous), which is replaced at each build: it has the newest changes, but it is a development build, not a tested version.
 
 ### From source
 

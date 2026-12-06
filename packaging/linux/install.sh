@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Installs quickfiles for the current user only, in ~/.local: the last build of main
-# from the GitHub releases, plus the desktop file, the icon and the man page from the repo.
-#   ./install.sh              install or update
-#   ./install.sh --uninstall  remove quickfiles; asks whether to also delete the configuration,
-#                             themes, markers and logs (the default) or keep them
+# Installs quickfiles for the current user only, in ~/.local: a release from GitHub, with
+# the desktop file, the icon and the man page of the same version.
+#   ./install.sh                     install or update to the latest version
+#   ./install.sh --version v1.2.3    install that version; "continuous" is the last build of main
+#   ./install.sh --uninstall         remove quickfiles; asks whether to also delete the configuration,
+#                                    themes, markers and logs (the default) or keep them
 # Also works without a local copy:
 #   curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash -s -- --version v1.2.3
 #   curl -fsSL https://raw.githubusercontent.com/andreadev-it/quickfiles/main/packaging/linux/install.sh | bash -s -- --uninstall
 set -euo pipefail
 
 repo="andreadev-it/quickfiles"
-release_url="https://github.com/$repo/releases/download/latest"
-raw_url="https://raw.githubusercontent.com/$repo/main"
 
 bin_dir="$HOME/.local/bin"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -87,7 +87,31 @@ download() {
     curl -fsSL --retry 3 -o "$2" "$1"
 }
 
+# The release tag to install: the one asked for, or the latest version, which GitHub's
+# releases/latest redirects to. "1.2.3" is accepted for "v1.2.3".
+resolve_tag() {
+    local version="$1" url tag
+    case "$version" in
+        "")
+            url="$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")"
+            tag="${url##*/}"
+            # Without any version released, the redirect goes to the list of releases
+            case "$tag" in
+                v[0-9]*) ;;
+                *)
+                    echo "No version of quickfiles has been released yet: use --version continuous for the last build of main." >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+        [0-9]*) tag="v$version" ;;
+        *) tag="$version" ;;
+    esac
+    echo "$tag"
+}
+
 install_all() {
+    local tag release_url raw_url
     if ! command -v curl >/dev/null; then
         echo "curl is required." >&2
         exit 1
@@ -97,12 +121,20 @@ install_all() {
         exit 1
     fi
 
+    tag="$(resolve_tag "$1")"
+    release_url="https://github.com/$repo/releases/download/$tag"
+    # The repo files at the release's own tag, so they match the binary
+    raw_url="https://raw.githubusercontent.com/$repo/$tag"
+
     tmp_dir="$(mktemp -d)"
     trap 'rm -rf "$tmp_dir"' EXIT
 
-    echo "Downloading quickfiles..."
+    echo "Downloading quickfiles $tag..."
     asset="quickfiles-linux-x86_64"
-    download "$release_url/$asset" "$tmp_dir/$asset"
+    if ! download "$release_url/$asset" "$tmp_dir/$asset"; then
+        echo "No release $tag found: the versions are listed at https://github.com/$repo/releases" >&2
+        exit 1
+    fi
     download "$release_url/$asset.sha256" "$tmp_dir/$asset.sha256"
     (cd "$tmp_dir" && sha256sum --check --quiet "$asset.sha256")
     download "$raw_url/packaging/linux/quickfiles.desktop" "$tmp_dir/quickfiles.desktop"
@@ -119,7 +151,7 @@ install_all() {
 
     refresh_caches
 
-    echo "Installed:"
+    echo "Installed quickfiles $tag:"
     echo "  $binary"
     echo "  $desktop_file"
     echo "  $icon_file"
@@ -131,14 +163,29 @@ install_all() {
 }
 
 # Everything runs from here, so a download through a pipe cut halfway runs nothing
+usage() {
+    echo "Usage: install.sh [--version VERSION | --uninstall]" >&2
+    exit 1
+}
+
 main() {
-    case "${1:-}" in
-        "") install_all ;;
-        --uninstall) uninstall ;;
-        *)
-            echo "Usage: install.sh [--uninstall]" >&2
-            exit 1
-            ;;
+    local action=install version=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --uninstall) action=uninstall ;;
+            --version)
+                [ $# -ge 2 ] || usage
+                version="$2"
+                shift
+                ;;
+            --version=*) version="${1#*=}" ;;
+            *) usage ;;
+        esac
+        shift
+    done
+    case "$action" in
+        install) install_all "$version" ;;
+        uninstall) uninstall ;;
     esac
 }
 
