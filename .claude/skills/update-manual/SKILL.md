@@ -1,6 +1,6 @@
 ---
 name: update-manual
-description: Use after adding or changing any quickfiles feature or behavior a user can see or set: default keys (assets/keymaps/default.json), actions and their arguments, command line options and subcommands, config.json fields and defaults, themes, files and folders the app reads or writes, environment variables, exit status. Keeps the man page docs/quickfiles.1 (and the help dialog's key list) in line with the code.
+description: Use after adding or changing any quickfiles feature or behavior a user can see or set: default keys (assets/keymaps/default.json), actions and their arguments, command line options and subcommands, config.json fields and defaults, themes, files and folders a user would edit, back up or look into, environment variables, exit status. Keeps the man page docs/quickfiles.1 (and the help dialog's key list) in line with the code.
 ---
 
 # Keeping the manual up to date
@@ -15,8 +15,10 @@ description: Use after adding or changing any quickfiles feature or behavior a u
 | Actions with arguments, counted actions, operators | `#[derive(Action)]` structs, `counted_actions!`, `Operator` | KEYMAP |
 | Configuration fields and their defaults | `quickfiles_core/src/config.rs` (`Config` and nested structs, `Default` impls) | CONFIGURATION |
 | Theme format or colors | `quickfiles_ui/src/structs/theme.rs` | THEMES |
-| Files and folders read or written | `quickfiles_core/src/paths.rs` and the `*_FILE` constants | FILES |
+| Files and folders a user would edit, back up or look into | `quickfiles_core/src/paths.rs` and the `*_FILE` constants | FILES |
 | Environment variables | `quickfiles_core/src/logging.rs`, any `std::env::var` | ENVIRONMENT |
+
+The manual is for users, not a description of everything the app does: FILES lists only what a user needs to know about or may want to customize (configuration, keymap, themes, markers, logs). Files the app keeps for itself, such as the last version run, stay out of it.
 
 Also keep `HELP_SECTIONS` in `quickfiles_ui/src/features/help.rs` in line when a default key changes: the help dialog lists the main keys by hand.
 
