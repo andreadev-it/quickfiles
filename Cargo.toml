@@ -7,6 +7,10 @@ members = [
 ]
 resolver = "2"
 
+# The version of every crate: a release changes it only here
+[workspace.package]
+version = "0.1.0"
+
 # Decoding an image without optimizations takes seconds instead of tens of milliseconds
 [profile.dev.package.image]
 opt-level = 3
