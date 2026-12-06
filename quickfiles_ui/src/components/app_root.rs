@@ -1,5 +1,5 @@
 use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
-use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension, ThemeExtension}};
+use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
@@ -7,7 +7,7 @@ use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
 use crate::features::help::OpenHelp;
 use crate::features::operations::ToggleOperations;
 use crate::components::HelpDialog;
-use crate::features::toasts::{ToastExtension, toasts};
+use crate::features::toasts::toasts;
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
 use crate::input::MODAL_CONTEXT;
@@ -51,9 +51,6 @@ impl AppRoot {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sidebar_visible = cx.state().sidebar_visible.clone();
         cx.observe(&sidebar_visible, |_, _, cx| cx.notify()).detach();
-        if let Some(toasts) = toasts(cx) {
-            cx.observe(&toasts, |_, _, cx| cx.notify()).detach();
-        }
         // The list of tabs is not an entity: it changes through update_global
         cx.observe_global::<AppState>(|_, cx| cx.notify()).detach();
         // Coming back to the window keeps an ongoing rename or search focused
@@ -247,10 +244,7 @@ impl Render for AppRoot {
                                     })
                             )
                             .child(self.tablayout_view.clone())
-                            .child(
-                                toast_list(toasts(cx).map(|toasts| toasts.read(cx).shown().to_vec()).unwrap_or_default())
-                                    .on_toast_dismissed(|id, _, cx| cx.dismiss_toast(id))
-                            )
+                            .children(toasts(cx))
                     )
             )
             .child(self.statusbar_view.clone())

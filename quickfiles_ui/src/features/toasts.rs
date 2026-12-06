@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::time::Duration;
 use gpui::{App, AppContext, AsyncApp, Entity, Global, actions};
-use crate::components::TOAST_SLIDE_DURATION;
 use crate::structs::{Toast, ToastId, ToastKind, Toasts};
 
 const INFO_DURATION: Duration = Duration::from_secs(3);
@@ -58,21 +57,7 @@ impl ToastExtension for App {
     /// The toast slides out first, then leaves the list.
     fn dismiss_toast(&mut self, id: ToastId) {
         let Some(toasts) = toasts(self) else { return };
-        let started = toasts.update(self, |toasts, cx| {
-            cx.notify();
-            toasts.start_leaving(id)
-        });
-        if !started {
-            return;
-        }
-        self.spawn(async move |cx| {
-            cx.background_executor().timer(TOAST_SLIDE_DURATION).await;
-            toasts.update(cx, |toasts, cx| {
-                toasts.remove(id);
-                cx.notify();
-            });
-        })
-        .detach();
+        toasts.update(self, |toasts, cx| toasts.dismiss(id, cx));
     }
 }
 

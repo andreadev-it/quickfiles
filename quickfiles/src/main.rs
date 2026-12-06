@@ -93,6 +93,7 @@ fn main() {
                 Config::default()
             });
             features::themes::init(config.theme.as_deref(), cx);
+            features::version::notify_version_change(cx);
             let folder = folder.unwrap_or_else(|| config.start_folder());
             let app_state = AppState::new(config, folder, cx);
             cx.set_global(app_state);

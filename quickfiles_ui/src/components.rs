@@ -52,7 +52,7 @@ pub use spinner::{Spinner, spinner};
 pub use text_tooltip::{TextTooltip, text_tooltip, tooltip_box};
 pub use item_tooltip::{ItemTooltip, item_tooltip};
 pub use drag_preview::{DragPreview, drag_preview};
-pub use toast_list::{TOAST_SLIDE_DURATION, ToastList, toast_list};
+pub use toast_list::TOAST_SLIDE_DURATION;
 pub use picker::{Picker, PickerDelegate, highlighted_text, secondary_text};
 pub use confirm_dialog::{ConfirmDialog, show_confirm_dialog};
 pub use button::{Button, ButtonVariant, button};
