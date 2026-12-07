@@ -10,7 +10,6 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 - **Undo** of the file operations: rename, move, copy and delete.
 - **Mount and unmount notifications**, so that the disks in the sidebar follow the ones plugged in or removed while the app is open.
 - **Picker mode** (`--picker`): quickfiles as a file chooser, which prints the chosen paths and exits, for scripts and other programs. Files by default, folders only with `--directory`, several items with `--multiple`.
-- **Live reload** of the configuration and the themes: changes to `config.json` and to the theme files apply without restarting.
 
 ## Other improvements
 
