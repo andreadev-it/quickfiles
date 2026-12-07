@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, ElementId, Modifiers, ExternalDragPayload, ExternalPaths, FileDragPaths, SharedString, Entity, Hsla, IntoElement, Pixels, Point, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
+use gpui::{App, ElementId, Modifiers, MouseButton, ExternalDragPayload, ExternalPaths, FileDragPaths, SharedString, Entity, Hsla, IntoElement, Pixels, Point, RenderOnce, UniformListScrollHandle, Window, point, px, uniform_list, prelude::*};
 
 use quickfiles_core::files::{ItemType, QuickItem};
 use crate::components::{EventHandler, TextInput, drag_preview};
@@ -19,6 +19,15 @@ pub struct ItemClickedEvent {
     pub modifiers: Modifiers,
     /// 2 for a double click
     pub click_count: usize,
+}
+
+/// A row clicked with the right button, where the menu goes.
+#[derive(Clone, Debug)]
+pub struct ItemRightClickedEvent {
+    pub item: QuickItem,
+    pub index: usize,
+    pub modifiers: Modifiers,
+    pub position: Point<Pixels>,
 }
 
 /// Items dropped on the row of a folder, to be put inside it.
@@ -58,6 +67,7 @@ pub struct ItemList {
     highlight: Option<Matcher>,
     scroll_handle: Option<UniformListScrollHandle>,
     on_item_clicked: Option<EventHandler<ItemClickedEvent>>,
+    on_item_right_clicked: Option<EventHandler<ItemRightClickedEvent>>,
     on_drop_into_folder: Option<EventHandler<FolderDropEvent>>,
     on_drag_started: Option<EventHandler<usize>>,
     on_drag_hover: Option<EventHandler<Option<PathBuf>>>,
@@ -113,6 +123,11 @@ impl ItemList {
         self
     }
 
+    pub fn on_item_right_clicked(mut self, handler: impl Fn(ItemRightClickedEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_item_right_clicked = Some(Arc::new(handler));
+        self
+    }
+
     /// Called with the index of the item a drag starts from.
     pub fn on_drag_started(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_drag_started = Some(Arc::new(handler));
@@ -143,6 +158,7 @@ impl RenderOnce for ItemList {
         let items = Arc::new(items);
         let current = self.current;
         let on_click = self.on_item_clicked;
+        let on_right_click = self.on_item_right_clicked;
         let on_drop_into_folder = self.on_drop_into_folder;
         let on_drag_started = self.on_drag_started;
         let on_drag_hover = self.on_drag_hover;
@@ -179,6 +195,8 @@ impl RenderOnce for ItemList {
                     };
                     let entry = items[idx].clone();
                     let action = on_click.clone();
+                    let right_click = on_right_click.clone();
+                    let right_clicked_item = entry.clone();
                     let folder_drop = on_drop_into_folder.clone().filter(|_| entry.is_dir());
                     let drag_started = on_drag_started.clone();
                     let hovered_folder = entry.is_dir().then(|| entry.path.clone());
@@ -231,6 +249,14 @@ impl RenderOnce for ItemList {
                             cx.new(|_| drag_preview(paths, cursor_offset))
                         })
                         .external_drag_payload(|paths: &FileDragPaths, _, _| Some(ExternalDragPayload::Files(paths.clone())))
+                        .when_some(right_click, |i, handler| i.on_mouse_down(MouseButton::Right, move |evt, window, cx| {
+                            handler(ItemRightClickedEvent {
+                                item: right_clicked_item.clone(),
+                                index: idx,
+                                modifiers: evt.modifiers,
+                                position: evt.position,
+                            }, window, cx);
+                        }))
                         // On release, so that pressing on a folder to drag it doesn't open it
                         .on_click(
                             move |evt, win, app| {
@@ -384,6 +410,7 @@ pub fn item_list(id: impl Into<ElementId>, items: Entity<Vec<QuickItem>>) -> Ite
         highlight: None,
         scroll_handle: None,
         on_item_clicked: None,
+        on_item_right_clicked: None,
         on_drop_into_folder: None,
         on_drag_started: None,
         on_drag_hover: None,

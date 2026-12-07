@@ -23,8 +23,8 @@ pub(crate) fn handle(request: Request, storage: &(impl Storage + Sync), jobs: &J
         Request::Thumbnail { id, path } => thumbnail::thumbnail(id, &path, storage),
         Request::Walk { id, root, options } => return walk::walk(id, &root, &options, storage, respond),
         Request::FileOps { id, ops } => return file_ops::file_ops(id, ops, storage, jobs, respond),
-        // The server stops the request itself: there is nothing to answer
-        Request::Cancel { .. } => return true,
+        // The server stops the request or passes the event on itself: there is nothing to answer
+        Request::Cancel { .. } | Request::Broadcast { .. } => return true,
     };
     respond(response)
 }

@@ -1,5 +1,6 @@
-use gpui::{AnyView, App, AppContext, Context, Div, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px};
+use gpui::{AnyView, App, AppContext, Context, Div, Empty, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px};
 
+use crate::components::AppRoot;
 use crate::structs::{Theme, ThemeExtension};
 
 /// A line of text shown on hover, like the HTML title attribute.
@@ -18,7 +19,24 @@ impl Render for TextTooltip {
 /// The builder to pass to `.tooltip()`.
 pub fn text_tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| cx.new(|_| TextTooltip { text: text.clone() }).into()
+    move |window, cx| unless_modal(window, cx, |cx| cx.new(|_| TextTooltip { text: text.clone() }).into())
+}
+
+/// Shows nothing in place of a tooltip.
+struct NoTooltip;
+
+impl Render for NoTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
+/// The tooltip `build` makes, or none while a modal is open: GPUI shows a
+/// tooltip once the mouse has rested long enough, even if a menu opened
+/// meanwhile under it.
+pub fn unless_modal(window: &Window, cx: &mut App, build: impl FnOnce(&mut App) -> AnyView) -> AnyView {
+    let modal_open = window.root::<AppRoot>().flatten().is_some_and(|root| root.read(cx).has_modal());
+    if modal_open { cx.new(|_| NoTooltip).into() } else { build(cx) }
 }
 
 /// The frame shared by every tooltip.

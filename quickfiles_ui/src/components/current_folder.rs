@@ -1,25 +1,26 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use gpui::{Action, App, AsyncApp, ClipboardItem, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, AsyncApp, ClipboardItem, SharedString, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::{DeleteMode, SortKey, SortOrder};
 use quickfiles_core::protocol::FileOp;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use crate::structs::ThemeExtension;
 use crate::daemon;
-use crate::components::item_list::{ItemClickedEvent, NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
+use crate::components::item_list::{ItemClickedEvent, ItemRightClickedEvent, NameEditing, drag_scroll_step, item_list, new_row_index, scroll_by, scroll_by_rows, set_scroll_offset, visible_rows};
 use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, Toast, reload_folder};
 use crate::features::execute::run_command;
+use crate::features::markers::add_marker;
 use crate::features::transfer::{ItemsDropped, receive_drops, transfer_into};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
-use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput, show_confirm_dialog};
+use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput, show_confirm_dialog, show_context_menu};
 
-actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath]);
+actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -461,6 +462,24 @@ impl CurrentFolder {
         if let Some(folder) = self.folder.folder() {
             reload_folder(folder, cx).detach();
         }
+    }
+
+    /// Marks the current item, when it is a folder, without a letter.
+    fn add_item_marker(&mut self, _: &AddItemMarker, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.selected_item(cx).filter(|item| item.is_dir()) {
+            add_marker(None, item.path, cx);
+        }
+    }
+
+    /// Selects the item as a left click does, then opens its menu: the actions that apply to it.
+    fn right_click_item(&mut self, evt: ItemRightClickedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let click = ItemClickedEvent { item: evt.item.clone(), index: evt.index, modifiers: evt.modifiers, click_count: 1 };
+        self.click_item(click, window, cx);
+        let mut entries: Vec<(SharedString, Box<dyn Action>)> = Vec::new();
+        if evt.item.is_dir() {
+            entries.push(("Add marker".into(), Box::new(AddItemMarker)));
+        }
+        show_context_menu(entries, &self.focus_handle, evt.position, window, cx);
     }
 
     /// Copies the current item path into the clipboard
@@ -1040,6 +1059,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::toggle_directories_first))
             .on_action(cx.listener(Self::refresh_folder))
             .on_action(cx.listener(Self::yank_path))
+            .on_action(cx.listener(Self::add_item_marker))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::cut_items))
             .on_action(cx.listener(Self::copy_items))
@@ -1094,6 +1114,10 @@ impl Render for CurrentFolder {
                     .on_drop_into_folder({
                         let view = view.clone();
                         move |evt, window, cx| view.update(cx, |_, cx| cx.emit(ItemsDropped::new(evt.paths, evt.folder, window)))
+                    })
+                    .on_item_right_clicked({
+                        let view = view.clone();
+                        move |evt, window, cx| view.update(cx, |this, cx| this.right_click_item(evt, window, cx))
                     })
                     .on_item_clicked(move |evt, window, cx| view.update(cx, |this, cx| this.click_item(evt, window, cx)))
             )

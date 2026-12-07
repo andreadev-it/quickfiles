@@ -4,6 +4,7 @@ pub mod tabs;
 pub mod markers;
 pub mod devices;
 pub mod sidebar;
+pub mod focus;
 pub mod relative_numbers;
 pub mod hidden_files;
 pub mod columns;
@@ -17,7 +18,6 @@ pub mod operations;
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);
     markers::init(cx);
-    sidebar::init(cx);
     relative_numbers::init(cx);
     hidden_files::init(cx);
     columns::init(cx);

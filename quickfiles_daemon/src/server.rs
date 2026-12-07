@@ -105,6 +105,13 @@ impl Shared {
     fn remove_client(&self, id: u64) {
         lock(&self.clients).remove(&id);
     }
+
+    /// Sends `response` to every client but `sender`.
+    fn broadcast(&self, sender: u64, response: &Response) {
+        for (_, writer) in lock(&self.clients).iter().filter(|(id, _)| **id != sender) {
+            notify(writer, response);
+        }
+    }
 }
 
 struct ActivityGuard(Arc<Shared>);
@@ -137,17 +144,17 @@ fn notify(writer: &Mutex<SendHalf>, response: &Response) {
 /// Answers the requests of a client until it disconnects: one at a time,
 /// except the slow ones, each answered on its own thread until it ends or
 /// the client cancels it. Those keep the daemon busy after the client leaves.
-/// The client also hears of the jobs while connected.
+/// The client also hears of the jobs and of the other clients' events while connected.
 fn serve_client(stream: Stream, shared: &Arc<Shared>) {
     let (receiver, sender) = stream.split();
     // Shared with the threads of the slow requests and the jobs' news, so the messages don't mix
     let writer = Arc::new(Mutex::new(sender));
     let client = shared.add_client(writer.clone());
-    answer_requests(BufReader::new(receiver), &writer, shared);
+    answer_requests(BufReader::new(receiver), &writer, client, shared);
     shared.remove_client(client);
 }
 
-fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>>, shared: &Arc<Shared>) {
+fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>>, client: u64, shared: &Arc<Shared>) {
     // The slow requests still running, each with the flag that cancels it
     let running: Arc<Mutex<HashMap<RequestId, Arc<AtomicBool>>>> = Arc::default();
     loop {
@@ -163,9 +170,12 @@ fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>
             if let Some(cancelled) = lock(&running).get(&id) {
                 cancelled.store(true, Ordering::Relaxed);
             }
-        } else if request.is_slow() {
+        } else if let Request::Broadcast { event } = request {
+            shared.broadcast(client, &Response::Event { event });
+        } else if request.is_slow()
+            && let Some(id) = request.id()
+        {
             let (writer, running, shared) = (writer.clone(), running.clone(), shared.clone());
-            let id = request.id();
             let cancelled = Arc::new(AtomicBool::new(false));
             lock(&running).insert(id, cancelled.clone());
             let guard = Shared::start(&shared);
@@ -209,7 +219,7 @@ mod tests {
     use super::*;
     use interprocess::local_socket::{GenericNamespaced, ToNsName};
     use quickfiles_core::files::WalkOptions;
-    use quickfiles_core::protocol::FileOp;
+    use quickfiles_core::protocol::{AppEvent, FileOp};
 
     fn test_name(test: &str) -> Name<'static> {
         format!("quickfiles-test-{}-{test}.sock", std::process::id())
@@ -362,5 +372,29 @@ mod tests {
         drop((asking, watching));
         server.join().unwrap().unwrap();
         std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn events_reach_every_other_client() {
+        let name = test_name("events");
+        let server = {
+            let name = name.clone();
+            thread::spawn(move || serve(name, Duration::from_millis(300)))
+        };
+
+        let sending = connect(&name);
+        let listening = connect(&name);
+        // Once the jobs arrive, the server knows the client
+        for stream in [&sending, &listening] {
+            assert!(matches!(receive(&mut &*stream).unwrap(), Response::Jobs { .. }));
+        }
+        send(&mut &sending, &Request::Broadcast { event: AppEvent::MarkersChanged }).unwrap();
+        assert!(matches!(receive_answer(&listening), Response::Event { event: AppEvent::MarkersChanged }));
+
+        // The sender doesn't hear of its own event: the next answer is the one it asks for
+        send(&mut &sending, &Request::ListDevices { id: 9 }).unwrap();
+        assert!(matches!(receive_answer(&sending), Response::ListDevices { id: 9, .. }));
+
+        drop((sending, listening));
+        server.join().unwrap().unwrap();
     }
 }

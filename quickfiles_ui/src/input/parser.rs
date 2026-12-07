@@ -131,7 +131,7 @@ mod tests {
             action("j", "Down"),
             action("0", "First"),
             action("g t", "NextTab"),
-            Binding { keys: vec!["m".into()], target: Target::Operator(Operator::SetMarker) },
+            Binding { keys: vec!["m".into()], target: Target::Operator(Operator::AddMarker) },
         ]
     }
 
@@ -174,7 +174,7 @@ mod tests {
     fn operator_takes_the_next_character() {
         let b = bindings();
         let feeds = feed_all(&mut InputState::default(), "m a", &b);
-        assert_eq!(feeds[1], Feed::Operator { operator: Operator::SetMarker, argument: 'a', count: None });
+        assert_eq!(feeds[1], Feed::Operator { operator: Operator::AddMarker, argument: 'a', count: None });
     }
 
     #[test]

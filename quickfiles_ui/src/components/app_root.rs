@@ -1,4 +1,4 @@
-use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
+use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, anchored, div, hsla, px};
 use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
@@ -6,6 +6,8 @@ use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
 use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
 use crate::features::help::OpenHelp;
 use crate::features::operations::ToggleOperations;
+use crate::features::focus::{FocusLeft, FocusRight};
+use crate::features::sidebar::ToggleSidebar;
 use crate::components::HelpDialog;
 use crate::features::toasts::toasts;
 use crate::features::tabs::TabExtension;
@@ -18,7 +20,19 @@ pub struct AppRoot {
     pub statusbar_view: Entity<StatusBar>,
     /// Shown over the whole app, with the focus, until it is dismissed
     modal: Option<Modal>,
+    /// The panel that had the focus last: it gets it back when the window does
+    focused_panel: Panel,
+    _focus_subscriptions: [Subscription; 2],
 }
+
+/// The panels side by side that take the focus, from left to right.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Sidebar,
+    CurrentFolder,
+}
+
+const PANELS: [Panel; 2] = [Panel::Sidebar, Panel::CurrentFolder];
 
 /// The modal is done, with its action chosen or not: whoever shows it closes it.
 pub struct ModalDismissed;
@@ -37,13 +51,17 @@ enum ModalPlacement {
     /// Near the top: room below for modals that grow, like the pickers' results
     Top,
     Center,
+    /// At a point of the window, like a menu where the click was; the app
+    /// stays visible behind it
+    At(Point<Pixels>),
 }
 
-// Focusing the app means focusing the current folder,
-// since that's where the keyboard navigation lives.
+// Focusing the app means focusing the panel that had the focus last: the
+// current folder, unless the user moved to another one.
 impl Focusable for AppRoot {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tablayout_view.read(cx).focus_handle(cx)
+        let panel = if self.is_shown(self.focused_panel, cx) { self.focused_panel } else { Panel::CurrentFolder };
+        self.panel_focus_handle(panel, cx)
     }
 }
 
@@ -67,14 +85,72 @@ impl AppRoot {
         let tablayout_view = cx.new(TabLayout::new);
         let cur_folder_view = tablayout_view.read(cx).cur_folder_view().clone();
         let sidebar_view = cx.new(Sidebar::new);
-        let markers_panel = sidebar_view.read(cx).markers_panel().clone();
-        cx.subscribe(&markers_panel, Self::on_items_dropped).detach();
+        cx.subscribe(&sidebar_view, Self::on_items_dropped).detach();
         cx.subscribe(&tablayout_view, Self::on_items_dropped).detach();
+        let sidebar_focus = sidebar_view.read(cx).focus_handle(cx);
+        let folder_focus = tablayout_view.read(cx).focus_handle(cx);
+        let _focus_subscriptions = [
+            cx.on_focus_in(&sidebar_focus, window, |this, _, _| this.focused_panel = Panel::Sidebar),
+            cx.on_focus_in(&folder_focus, window, |this, _, _| this.focused_panel = Panel::CurrentFolder),
+        ];
         Self {
             sidebar_view,
             statusbar_view: cx.new(|cx| StatusBar::new(cur_folder_view, cx)),
             tablayout_view,
             modal: None,
+            focused_panel: Panel::CurrentFolder,
+            _focus_subscriptions,
+        }
+    }
+
+    fn panel_focus_handle(&self, panel: Panel, cx: &App) -> FocusHandle {
+        match panel {
+            Panel::Sidebar => self.sidebar_view.read(cx).focus_handle(cx),
+            Panel::CurrentFolder => self.tablayout_view.read(cx).focus_handle(cx),
+        }
+    }
+
+    fn is_shown(&self, panel: Panel, cx: &App) -> bool {
+        match panel {
+            Panel::Sidebar => *cx.state().sidebar_visible.read(cx),
+            Panel::CurrentFolder => true,
+        }
+    }
+
+    fn focus_panel(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
+        self.focused_panel = panel;
+        window.focus(&self.panel_focus_handle(panel, cx), cx);
+    }
+
+    /// Focuses the panel shown `offset` places from the focused one, if there is one.
+    fn focus_by_offset(&mut self, offset: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let shown: Vec<Panel> = PANELS.into_iter().filter(|panel| self.is_shown(*panel, cx)).collect();
+        let focused = shown.iter()
+            .position(|panel| self.panel_focus_handle(*panel, cx).contains_focused(window, cx))
+            .or_else(|| shown.iter().position(|panel| *panel == self.focused_panel));
+        let Some(focused) = focused else { return };
+        if let Some(target) = focused.checked_add_signed(offset).and_then(|index| shown.get(index)) {
+            self.focus_panel(*target, window, cx);
+        }
+    }
+
+    fn focus_left(&mut self, _: &FocusLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_by_offset(-1, window, cx);
+    }
+
+    fn focus_right(&mut self, _: &FocusRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_by_offset(1, window, cx);
+    }
+
+    /// The sidebar shown takes the focus; when hidden, it gives the focus
+    /// back to the folder if it had it.
+    fn toggle_sidebar(&mut self, _: &ToggleSidebar, window: &mut Window, cx: &mut Context<Self>) {
+        let had_focus = self.panel_focus_handle(Panel::Sidebar, cx).contains_focused(window, cx);
+        cx.update_state(|state, cx| state.toggle_sidebar(cx));
+        if self.is_shown(Panel::Sidebar, cx) {
+            self.focus_panel(Panel::Sidebar, window, cx);
+        } else if had_focus {
+            self.focus_panel(Panel::CurrentFolder, window, cx);
         }
     }
 
@@ -94,6 +170,18 @@ impl AppRoot {
         V: Render + Focusable + EventEmitter<ModalDismissed>,
     {
         self.show_modal_at(view, ModalPlacement::Center, window, cx);
+    }
+
+    pub fn has_modal(&self) -> bool {
+        self.modal.is_some()
+    }
+
+    /// Like `show_modal`, but at `position`, without darkening the app.
+    pub fn show_context_menu<V>(&mut self, view: Entity<V>, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + Focusable + EventEmitter<ModalDismissed>,
+    {
+        self.show_modal_at(view, ModalPlacement::At(position), window, cx);
     }
 
     fn show_modal_at<V>(&mut self, view: Entity<V>, placement: ModalPlacement, window: &mut Window, cx: &mut Context<Self>)
@@ -154,8 +242,10 @@ impl AppRoot {
         self.statusbar_view.update(cx, |statusbar, cx| statusbar.toggle_operations(window, cx));
     }
 
-    /// The modal over a backdrop that dismisses it when clicked.
+    /// The modal over a backdrop that dismisses it when clicked, with either button.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
+        // Clicks on the modal don't reach the backdrop
+        let content = div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone());
         div()
             .absolute()
             .top_0()
@@ -168,24 +258,28 @@ impl AppRoot {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .bg(hsla(0.0, 0.0, 0.0, 0.35))
+                    .when(!matches!(modal.placement, ModalPlacement::At(_)), |el| el.bg(hsla(0.0, 0.0, 0.0, 0.35)))
                     .occlude()
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_modal(window, cx)))
+                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.close_modal(window, cx)))
             )
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .map(|el| match modal.placement {
-                        ModalPlacement::Top => el.top(px(60.0)),
-                        ModalPlacement::Center => el.top_0().h_full().items_center(),
-                    })
-                    // Clicks on the modal don't reach the backdrop
-                    .child(div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone()))
-            )
+            .map(|el| match modal.placement {
+                // Moved inside the window when it would go past its edges
+                ModalPlacement::At(position) => el.child(anchored().position(position).snap_to_window_with_margin(px(4.0)).child(content)),
+                placement => el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .map(|el| match placement {
+                            ModalPlacement::Center => el.top_0().h_full().items_center(),
+                            _ => el.top(px(60.0)),
+                        })
+                        .child(content)
+                ),
+            })
     }
 }
 
@@ -215,6 +309,9 @@ impl Render for AppRoot {
             .on_action(cx.listener(Self::open_command_palette))
             .on_action(cx.listener(Self::open_help))
             .on_action(cx.listener(Self::toggle_operations))
+            .on_action(cx.listener(Self::focus_left))
+            .on_action(cx.listener(Self::focus_right))
+            .on_action(cx.listener(Self::toggle_sidebar))
             .relative()
             .flex()
             .flex_col()
@@ -228,6 +325,8 @@ impl Render for AppRoot {
                     .flex()
                     .flex_row()
                     .flex_grow_1()
+                    // Without it the row is as tall as the sidebar's content, and the app overflows
+                    .min_h_0()
                     .when(*state.sidebar_visible.read(cx), |el| el.child(self.sidebar_view.clone()))
                     .child(
                         div()

@@ -68,14 +68,28 @@ pub enum Request {
     Cancel {
         id: RequestId,
     },
+    /// Sends `event` to every other client, as a `Response::Event`; nothing answers it
+    Broadcast {
+        event: AppEvent,
+    },
+}
+
+/// Something a client changed that the other clients should know about, like
+/// one of the UI's own files: the daemon only passes it on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppEvent {
+    /// The markers file was saved
+    MarkersChanged,
 }
 
 impl Request {
-    pub fn id(&self) -> RequestId {
+    /// The id the answers carry; `None` for a request nothing answers.
+    pub fn id(&self) -> Option<RequestId> {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
-            | Self::Cancel { id } => *id,
+            | Self::Cancel { id } => Some(*id),
+            Self::Broadcast { .. } => None,
         }
     }
 
@@ -144,7 +158,7 @@ impl Response {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => Some(*id),
-            Self::Jobs { .. } => None,
+            Self::Jobs { .. } | Self::Event { .. } => None,
         }
     }
 
@@ -194,6 +208,10 @@ pub enum Response {
     /// to a client as soon as it connects
     Jobs {
         jobs: Vec<JobStatus>,
+    },
+    /// What another client broadcast
+    Event {
+        event: AppEvent,
     },
 }
 

@@ -37,6 +37,12 @@ impl Render for DragPreview {
     }
 }
 
+impl DragPreview {
+    pub fn new(label: impl Into<SharedString>, cursor_offset: Point<Pixels>) -> Self {
+        Self { label: label.into(), cursor_offset }
+    }
+}
+
 /// The name of the dragged item, or how many they are.
 pub fn drag_preview(paths: &FileDragPaths, cursor_offset: Point<Pixels>) -> DragPreview {
     let label = match paths.entries() {

@@ -67,10 +67,22 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         title: "Markers",
         bindings: &[
             (&["m x"], "Mark the folder with the letter x"),
+            (&["M"], "Mark the folder without a letter"),
             (&["' x"], "Go to the folder of marker x"),
             (&["' 1"], "Go to the first disk"),
             (&["\" x"], "Delete marker x"),
             (&["ctrl-m"], "Marker picker"),
+        ],
+    },
+    HelpSection {
+        title: "Sidebar",
+        bindings: &[
+            (&["ctrl-h"], "Focus the sidebar"),
+            (&["ctrl-l"], "Back to the folder"),
+            (&["j", "k"], "Next or previous marker or disk"),
+            (&["enter"], "Open it"),
+            (&["delete"], "Delete the marker"),
+            (&["J", "K"], "Move the marker down or up"),
         ],
     },
     HelpSection {
@@ -85,8 +97,8 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     HelpSection {
         title: "View",
         bindings: &[
-            (&["ctrl-h"], "Hidden files"),
-            (&["ctrl-b"], "Sidebar"),
+            (&["z h"], "Hidden files"),
+            (&["ctrl-b"], "Sidebar, focused when shown"),
             (&["ctrl-n"], "Relative line numbers"),
             (&["z s"], "Size column"),
             (&["z d"], "Date column"),
