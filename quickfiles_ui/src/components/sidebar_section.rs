@@ -1,9 +1,11 @@
-use gpui::{AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px};
+use gpui::{AnyElement, App, Div, ElementId, Stateful, InteractiveElement, IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px};
 
 use crate::structs::ThemeExtension;
 
 /// Below it a section stops shrinking: the title and about one row stay visible.
 const MIN_HEIGHT: f32 = 56.0;
+
+type RowsDecorator = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
 /// A titled group of rows of the sidebar. The sections share the sidebar's
 /// height by their `grow` factor, whatever their rows, down to a minimum;
@@ -15,16 +17,24 @@ pub struct SidebarSection {
     children: Vec<AnyElement>,
     grow: f32,
     scroll_handle: Option<ScrollHandle>,
+    decorate_rows: Option<RowsDecorator>,
 }
 
 impl SidebarSection {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), title: title.into(), children: Vec::new(), grow: 1.0, scroll_handle: None }
+        Self { id: id.into(), title: title.into(), children: Vec::new(), grow: 1.0, scroll_handle: None, decorate_rows: None }
     }
 
     /// Its share of the sidebar's height, against the other sections' (1 by default).
     pub fn grow(mut self, grow: f32) -> Self {
         self.grow = grow;
+        self
+    }
+
+    /// Changes the element around the rows, which fills the section below its
+    /// title, like to receive what is dropped past the last row.
+    pub fn decorate_rows(mut self, decorate: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static) -> Self {
+        self.decorate_rows = Some(Box::new(decorate));
         self
     }
 
@@ -48,7 +58,7 @@ impl RenderOnce for SidebarSection {
             .id(self.id)
             .flex()
             .flex_col()
-            .gap_1()
+            // No gap: the rows touch, so that the hover and the drops have no holes between them
             .py_1()
             // Without it the rows never get shorter than their content, so they never scroll
             .min_h_0()
@@ -56,6 +66,10 @@ impl RenderOnce for SidebarSection {
             .when_some(self.scroll_handle, |rows, handle| rows.track_scroll(&handle))
             .flex_1()
             .children(self.children);
+        let rows = match self.decorate_rows {
+            Some(decorate) => decorate(rows),
+            None => rows,
+        };
         div()
             .flex()
             .flex_col()

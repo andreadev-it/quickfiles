@@ -29,7 +29,7 @@ pub fn devices_section(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<
             .flex_col()
             .gap_0p5()
             .px_2()
-            .py_0p5()
+            .py_1()
             .child(
                 div()
                     .flex()

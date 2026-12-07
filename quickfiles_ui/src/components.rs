@@ -36,7 +36,7 @@ pub use breadcrumbs::Breadcrumbs;
 pub use crumb::Crumb;
 pub use app_root::{AppRoot, ModalDismissed};
 pub use item::Item;
-pub use sidebar::{Sidebar, SidebarEntry};
+pub use sidebar::{DraggedMarker, DropSide, Sidebar, SidebarEntry};
 pub use statusbar::StatusBar;
 pub use tab_list::{TabList, tab_list};
 pub use tab_layout::TabLayout;

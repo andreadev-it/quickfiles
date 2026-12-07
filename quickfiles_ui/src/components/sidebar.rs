@@ -28,6 +28,18 @@ actions!(sidebar, [
 
 counted_actions!(sidebar; SelectNext, SelectPrev);
 
+/// A marker being dragged to another place of the list.
+pub struct DraggedMarker {
+    pub id: MarkerId,
+}
+
+/// Which side of a marker a dragged one would go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropSide {
+    Above,
+    Below,
+}
+
 /// What the cursor can be on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidebarEntry {
@@ -48,6 +60,8 @@ pub struct Sidebar {
     cursor_index: usize,
     /// Of the markers' list, which scrolls when the markers don't fit
     pub(crate) markers_scroll: ScrollHandle,
+    /// Where the marker being dragged would go: next to this marker
+    pub(crate) drop_target: Option<(MarkerId, DropSide)>,
 }
 
 impl EventEmitter<ItemsDropped> for Sidebar {}
@@ -72,6 +86,7 @@ impl Sidebar {
             cursor: None,
             cursor_index: 0,
             markers_scroll: ScrollHandle::new(),
+            drop_target: None,
         }
     }
 
@@ -173,6 +188,40 @@ impl Sidebar {
         }
     }
 
+    pub(crate) fn set_drop_target(&mut self, target: (MarkerId, DropSide), cx: &mut Context<Self>) {
+        if self.drop_target != Some(target) {
+            self.drop_target = Some(target);
+            cx.notify();
+        }
+    }
+
+    /// While a marker is dragged past the last one, it would go after it.
+    pub(crate) fn drag_past_last_marker(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let markers = self.markers.read(cx);
+        let Some(last) = markers.iter().last().map(|marker| marker.id) else { return };
+        let last_index = markers.iter().count() - 1;
+        // The markers' rows are the items of the scrolled list
+        let below_last = self.markers_scroll.bounds_for_item(last_index)
+            .is_some_and(|bounds| position.y >= bounds.bottom());
+        if below_last {
+            self.set_drop_target((last, DropSide::Below), cx);
+        }
+    }
+
+    /// Moves the dragged marker next to the drop target, with the cursor on it.
+    pub(crate) fn drop_marker(&mut self, dragged: MarkerId, cx: &mut Context<Self>) {
+        let Some((target, side)) = self.drop_target.take() else { return };
+        self.cursor = Some(SidebarEntry::Marker(dragged));
+        self.markers.update(cx, |markers, cx| {
+            let position = |id| markers.iter().position(|marker| marker.id == id);
+            let (Some(from), Some(to)) = (position(dragged), position(target)) else { return };
+            if let Some(index) = drop_index(from, to, side) {
+                markers.move_to(dragged, index, cx);
+            }
+        });
+        cx.notify();
+    }
+
     /// Puts the cursor on the marker and opens its menu.
     pub(crate) fn open_marker_menu(&mut self, entry: SidebarEntry, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.entries(cx);
@@ -216,6 +265,21 @@ impl Sidebar {
     }
 }
 
+/// Where a marker at `from` goes, in the list without it, when dropped on
+/// `side` of the marker at `to`; `None` when it stays where it is.
+fn drop_index(from: usize, to: usize, side: DropSide) -> Option<usize> {
+    if from == to {
+        return None;
+    }
+    // Taking the marker out shifts the ones after it up by one
+    let to = if to > from { to - 1 } else { to };
+    let index = match side {
+        DropSide::Above => to,
+        DropSide::Below => to + 1,
+    };
+    (index != from).then_some(index)
+}
+
 impl Focusable for Sidebar {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -225,6 +289,10 @@ impl Focusable for Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
+        // A drag ended elsewhere, or let go outside the markers
+        if !cx.has_active_drag() {
+            self.drop_target = None;
+        }
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -247,5 +315,25 @@ impl Render for Sidebar {
             .border_color(theme.border)
             .child(markers_section(self, window, cx))
             .child(devices_section(self, window, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_marker_goes_on_the_side_of_the_target() {
+        // [a, b, c, d]: b dropped above d gives [a, c, b, d]
+        assert_eq!(drop_index(1, 3, DropSide::Above), Some(2));
+        assert_eq!(drop_index(1, 3, DropSide::Below), Some(3));
+        // d dropped above a gives [d, a, b, c]
+        assert_eq!(drop_index(3, 0, DropSide::Above), Some(0));
+        assert_eq!(drop_index(3, 0, DropSide::Below), Some(1));
+        // Next to its own place, or on itself, it stays
+        assert_eq!(drop_index(1, 2, DropSide::Above), None);
+        assert_eq!(drop_index(1, 0, DropSide::Below), None);
+        assert_eq!(drop_index(1, 1, DropSide::Above), None);
+        assert_eq!(drop_index(1, 1, DropSide::Below), None);
     }
 }
