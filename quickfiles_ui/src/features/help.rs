@@ -82,6 +82,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             (&["j", "k"], "Next or previous marker or disk"),
             (&["enter"], "Open it"),
             (&["delete"], "Delete the marker"),
+            (&["i"], "Change the marker's icon"),
             (&["J", "K"], "Move the marker down or up"),
         ],
     },

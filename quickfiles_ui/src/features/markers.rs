@@ -1,15 +1,16 @@
 use std::path::PathBuf;
-use gpui::{Action, AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
+use gpui::{Action, AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder};
 use quickfiles_core::protocol::AppEvent;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use crate::assets::is_user_icon;
 use crate::daemon;
 use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
-use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
+use crate::components::{AppRoot, Picker, PickerDelegate, highlighted_text, icon, icon_names, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::toasts::{ToastExtension, item_name};
-use crate::structs::{Marker, MarkerAdded, StateExtension, ThemeExtension, Toast};
+use crate::structs::{Marker, MarkerAdded, MarkerId, StateExtension, ThemeExtension, Toast};
 
 actions!(quickfiles, [OpenMarkerPicker]);
 
@@ -141,4 +142,69 @@ impl PickerDelegate for MarkerPicker {
 pub fn new_marker_picker(window: &mut Window, cx: &mut App) -> Entity<Picker<MarkerPicker>> {
     let markers = cx.state().markers.read(cx).iter().cloned().collect();
     cx.new(|cx| Picker::with_items(MarkerPicker, markers, window, cx))
+}
+
+/// The icons, to give one to a marker.
+pub struct IconPicker {
+    marker: MarkerId,
+    /// The marker's icon when the picker opened
+    current: String,
+}
+
+impl PickerDelegate for IconPicker {
+    type Item = String;
+
+    fn title(&self) -> SharedString {
+        "Icon".into()
+    }
+
+    fn match_text(&self, name: &String) -> String {
+        name.clone()
+    }
+
+    // The marker's icon first, then the others in alphabetical order
+    fn keeps_order(&self) -> bool {
+        true
+    }
+
+    fn render_item(&self, name: &String, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {
+        let ranges = highlight_ranges(name, &item_match.positions, 0);
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(icon(name.clone()))
+            .child(highlighted_text(name.clone(), ranges, cx))
+            .when(is_user_icon(name), |el| el.child(secondary_text(cx.theme()).child("user")))
+            .when(*name == self.current, |el| el.child(secondary_text(cx.theme()).child("current")))
+            .into_any_element()
+    }
+
+    fn confirm(&mut self, name: &String, _: &mut Window, cx: &mut App) {
+        let markers = cx.state().markers.clone();
+        markers.update(cx, |markers, cx| markers.set_icon(self.marker, name.clone(), cx));
+    }
+}
+
+/// Shows the picker of the icons over the window, to change the marker's icon.
+pub fn show_icon_picker(id: MarkerId, window: &mut Window, cx: &mut App) {
+    // The name shown, so that an unknown icon is the default one here too
+    let Some(current) = cx.state().markers.read(cx).iter().find(|marker| marker.id == id).map(|marker| marker.icon_name().to_string()) else {
+        return;
+    };
+    let mut names = icon_names();
+    if let Some(index) = names.iter().position(|name| *name == current) {
+        let name = names.remove(index);
+        names.insert(0, name);
+    }
+    let picker = cx.new(|cx| Picker::with_items(IconPicker { marker: id, current }, names, window, cx));
+    // Deferred, so that it works also while AppRoot itself is being updated
+    window.defer(cx, move |window, cx| {
+        let Some(Some(app_root)) = window.root::<AppRoot>() else {
+            log::error!("The icon picker can't be shown: the window has no AppRoot");
+            return;
+        };
+        app_root.update(cx, |app_root, cx| app_root.show_modal(picker, window, cx));
+    });
 }

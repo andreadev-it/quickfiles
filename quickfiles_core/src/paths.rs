@@ -12,6 +12,12 @@ pub fn themes_dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("themes"))
 }
 
+/// Folder of the user's icons, inside the configuration folder: they take
+/// the place of the application's icons with the same name.
+pub fn icons_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("icons"))
+}
+
 /// Folder of the data the application keeps over time (markers), as typical
 /// for the operating system: on Linux `~/.local/share/quickfiles`.
 /// `None` when the system doesn't provide one.

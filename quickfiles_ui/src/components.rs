@@ -45,7 +45,7 @@ pub use devices_panel::devices_section;
 pub use sidebar_section::SidebarSection;
 pub use key_hint::KeyHint;
 pub use text_input::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput};
-pub use icon::{Icon, icon, icon_exists};
+pub use icon::{Icon, icon, icon_exists, icon_names};
 pub use progress_bar::ProgressBar;
 pub use progress_ring::ProgressRing;
 pub use operations_popup::{OperationsDismissed, OperationsPopup};

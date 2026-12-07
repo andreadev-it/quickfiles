@@ -8,7 +8,7 @@ use quickfiles_core::devices::Device;
 use crate::components::{devices_section, markers_section, show_context_menu};
 use crate::features::devices::navigate_to_device;
 use crate::features::focus::FocusRight;
-use crate::features::markers::open_marker;
+use crate::features::markers::{open_marker, show_icon_picker};
 use crate::features::transfer::ItemsDropped;
 use crate::input::{self, InputState, counted_actions};
 use crate::structs::{MarkerId, Markers, StateExtension, ThemeExtension};
@@ -20,6 +20,8 @@ actions!(sidebar, [
     GoToBottom,
     Open,
     DeleteMarker,
+    /// Chooses the icon of the marker under the cursor
+    ChangeMarkerIcon,
     /// Moves the marker under the cursor one place up
     MoveMarkerUp,
     /// Moves the marker under the cursor one place down
@@ -228,13 +230,22 @@ impl Sidebar {
         if let Some(index) = entries.iter().position(|e| *e == entry) {
             self.move_cursor(index, &entries, cx);
         }
-        let menu: Vec<(SharedString, Box<dyn Action>)> = vec![("Delete marker".into(), Box::new(DeleteMarker))];
+        let menu: Vec<(SharedString, Box<dyn Action>)> = vec![
+            ("Change icon".into(), Box::new(ChangeMarkerIcon)),
+            ("Delete marker".into(), Box::new(DeleteMarker)),
+        ];
         show_context_menu(menu, &self.focus_handle, position, window, cx);
     }
 
     fn delete_marker(&mut self, _: &DeleteMarker, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(SidebarEntry::Marker(id)) = self.cursor_entry(cx) {
             self.markers.update(cx, |markers, cx| markers.remove(id, cx));
+        }
+    }
+
+    fn change_marker_icon(&mut self, _: &ChangeMarkerIcon, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(SidebarEntry::Marker(id)) = self.cursor_entry(cx) {
+            show_icon_picker(id, window, cx);
         }
     }
 
@@ -302,6 +313,7 @@ impl Render for Sidebar {
             .on_action(cx.listener(Self::go_bottom))
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::delete_marker))
+            .on_action(cx.listener(Self::change_marker_icon))
             .on_action(cx.listener(Self::move_marker_up))
             .on_action(cx.listener(Self::move_marker_down))
             .max_w(px(200.0))

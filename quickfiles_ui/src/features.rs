@@ -14,6 +14,7 @@ pub mod file_picker;
 pub mod themes;
 pub mod command_palette;
 pub mod help;
+pub mod icons;
 pub mod operations;
 
 pub fn init(cx: &mut gpui::App) {
@@ -23,6 +24,7 @@ pub fn init(cx: &mut gpui::App) {
     hidden_files::init(cx);
     columns::init(cx);
     config::init(cx);
+    icons::load(cx);
 }
 pub mod execute;
 pub mod transfer;
