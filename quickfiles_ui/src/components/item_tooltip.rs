@@ -1,7 +1,7 @@
 use gpui::{AnyView, App, AppContext, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div, px};
 use quickfiles_core::files::QuickItem;
 
-use crate::components::tooltip_box;
+use crate::components::{tooltip_box, unless_modal};
 use crate::features::files::{format_date, format_size};
 use crate::structs::ThemeExtension;
 
@@ -38,5 +38,5 @@ impl Render for ItemTooltip {
 
 /// The builder to pass to `.tooltip()`.
 pub fn item_tooltip(entry: QuickItem) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |_, cx| cx.new(|_| ItemTooltip { entry: entry.clone() }).into()
+    move |window, cx| unless_modal(window, cx, |cx| cx.new(|_| ItemTooltip { entry: entry.clone() }).into())
 }

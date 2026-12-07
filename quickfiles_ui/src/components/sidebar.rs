@@ -1,11 +1,11 @@
 //! The sidebar: the markers, then the disks. It can take the focus, to go
 //! through them with a cursor and open one, delete a marker or move it.
 
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Render, ScrollHandle, Styled, Window, actions, div, prelude::*, px};
+use gpui::{Action, App, Pixels, Point, SharedString, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Render, ScrollHandle, Styled, Window, actions, div, prelude::*, px};
 
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
-use crate::components::{devices_section, markers_section};
+use crate::components::{devices_section, markers_section, show_context_menu};
 use crate::features::devices::navigate_to_device;
 use crate::features::focus::FocusRight;
 use crate::features::markers::open_marker;
@@ -171,6 +171,16 @@ impl Sidebar {
         if self.focus_handle.contains_focused(window, cx) {
             window.dispatch_action(Box::new(FocusRight), cx);
         }
+    }
+
+    /// Puts the cursor on the marker and opens its menu.
+    pub(crate) fn open_marker_menu(&mut self, entry: SidebarEntry, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let entries = self.entries(cx);
+        if let Some(index) = entries.iter().position(|e| *e == entry) {
+            self.move_cursor(index, &entries, cx);
+        }
+        let menu: Vec<(SharedString, Box<dyn Action>)> = vec![("Delete marker".into(), Box::new(DeleteMarker))];
+        show_context_menu(menu, &self.focus_handle, position, window, cx);
     }
 
     fn delete_marker(&mut self, _: &DeleteMarker, _: &mut Window, cx: &mut Context<Self>) {

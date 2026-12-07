@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use gpui::{Context, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder};
+use gpui::{Context, MouseDownEvent, InteractiveElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder};
 
 use crate::structs::ThemeExtension;
 use crate::components::{KeyHint, Sidebar, SidebarEntry, SidebarSection, icon};
@@ -25,6 +25,9 @@ pub fn markers_section(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<
             })
             // On release, so that pressing on a marker to drag it doesn't open it
             .on_click(cx.listener(move |this, _, window, cx| this.open_entry(entry, window, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, evt: &MouseDownEvent, window, cx| {
+                this.open_marker_menu(entry, evt.position, window, cx);
+            }))
             .flex()
             .flex_row()
             .items_center()

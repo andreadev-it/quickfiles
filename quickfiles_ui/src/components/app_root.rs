@@ -1,4 +1,4 @@
-use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Render, Styled, Subscription, Window, div, hsla, px};
+use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, anchored, div, hsla, px};
 use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list, toast_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
@@ -51,6 +51,9 @@ enum ModalPlacement {
     /// Near the top: room below for modals that grow, like the pickers' results
     Top,
     Center,
+    /// At a point of the window, like a menu where the click was; the app
+    /// stays visible behind it
+    At(Point<Pixels>),
 }
 
 // Focusing the app means focusing the panel that had the focus last: the
@@ -172,6 +175,18 @@ impl AppRoot {
         self.show_modal_at(view, ModalPlacement::Center, window, cx);
     }
 
+    pub fn has_modal(&self) -> bool {
+        self.modal.is_some()
+    }
+
+    /// Like `show_modal`, but at `position`, without darkening the app.
+    pub fn show_context_menu<V>(&mut self, view: Entity<V>, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + Focusable + EventEmitter<ModalDismissed>,
+    {
+        self.show_modal_at(view, ModalPlacement::At(position), window, cx);
+    }
+
     fn show_modal_at<V>(&mut self, view: Entity<V>, placement: ModalPlacement, window: &mut Window, cx: &mut Context<Self>)
     where
         V: Render + Focusable + EventEmitter<ModalDismissed>,
@@ -230,8 +245,10 @@ impl AppRoot {
         self.statusbar_view.update(cx, |statusbar, cx| statusbar.toggle_operations(window, cx));
     }
 
-    /// The modal over a backdrop that dismisses it when clicked.
+    /// The modal over a backdrop that dismisses it when clicked, with either button.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
+        // Clicks on the modal don't reach the backdrop
+        let content = div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone());
         div()
             .absolute()
             .top_0()
@@ -244,24 +261,28 @@ impl AppRoot {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .bg(hsla(0.0, 0.0, 0.0, 0.35))
+                    .when(!matches!(modal.placement, ModalPlacement::At(_)), |el| el.bg(hsla(0.0, 0.0, 0.0, 0.35)))
                     .occlude()
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_modal(window, cx)))
+                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.close_modal(window, cx)))
             )
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .map(|el| match modal.placement {
-                        ModalPlacement::Top => el.top(px(60.0)),
-                        ModalPlacement::Center => el.top_0().h_full().items_center(),
-                    })
-                    // Clicks on the modal don't reach the backdrop
-                    .child(div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone()))
-            )
+            .map(|el| match modal.placement {
+                // Moved inside the window when it would go past its edges
+                ModalPlacement::At(position) => el.child(anchored().position(position).snap_to_window_with_margin(px(4.0)).child(content)),
+                placement => el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .map(|el| match placement {
+                            ModalPlacement::Center => el.top_0().h_full().items_center(),
+                            _ => el.top(px(60.0)),
+                        })
+                        .child(content)
+                ),
+            })
     }
 }
 

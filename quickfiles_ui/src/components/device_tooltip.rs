@@ -1,7 +1,7 @@
 use gpui::{AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
 use quickfiles_core::devices::Device;
 
-use crate::components::tooltip_box;
+use crate::components::{tooltip_box, unless_modal};
 use crate::features::files::format_size;
 use crate::structs::ThemeExtension;
 
@@ -53,5 +53,5 @@ impl Render for DeviceTooltip {
 
 /// The builder to pass to `.tooltip()`.
 pub fn device_tooltip(entry: Device) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |_, cx| cx.new(|_| DeviceTooltip { entry: entry.clone() }).into()
+    move |window, cx| unless_modal(window, cx, |cx| cx.new(|_| DeviceTooltip { entry: entry.clone() }).into())
 }

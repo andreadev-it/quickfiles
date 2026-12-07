@@ -38,7 +38,7 @@ pub struct DeleteMarker {
 /// Markers are app-wide, so their actions are handled globally.
 /// Another window that changes them has them read again here.
 pub fn init(cx: &mut App) {
-    cx.on_action(add_marker);
+    cx.on_action(add_marker_action);
     cx.on_action(go_to_marker);
     cx.on_action(delete_marker);
     daemon::on_event(cx, |event, cx| {
@@ -58,11 +58,16 @@ fn delete_marker(action: &DeleteMarker, cx: &mut App) {
     });
 }
 
-fn add_marker(action: &AddMarker, cx: &mut App) {
-    let tab = cx.get_cur_tab();
-    let path = tab.read(cx).path();
+fn add_marker_action(action: &AddMarker, cx: &mut App) {
+    let path = cx.get_cur_tab().read(cx).path();
+    add_marker(action.letter, path, cx);
+}
+
+/// Marks `path`, under `letter` or without one, telling when a folder
+/// marked without a letter already had a marker.
+pub fn add_marker(letter: Option<char>, path: PathBuf, cx: &mut App) {
     let markers = cx.state().markers.clone();
-    let added = markers.update(cx, |markers, cx| markers.add(action.letter, path.clone(), cx));
+    let added = markers.update(cx, |markers, cx| markers.add(letter, path.clone(), cx));
     if let Some(MarkerAdded::AlreadyMarked(_)) = added {
         cx.toast(Toast::info(format!("{} already has a marker", item_name(&path))));
     }
