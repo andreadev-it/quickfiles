@@ -146,9 +146,7 @@ Key bindings can also open the current item with a specific application or run a
 
 ## Roadmap
 
-- [ ] Prebuilt binaries for macOS
-- [ ] Previews of text files and other file types
-- [ ] More layout options
+What comes next is in the [roadmap](roadmap.md).
 
 ## License
 
