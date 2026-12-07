@@ -7,6 +7,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, ErrorKind};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
@@ -17,7 +18,7 @@ use quickfiles_core::paths;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
-use quickfiles_core::protocol::{FileOp, JobStatus, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
+use quickfiles_core::protocol::{AppEvent, FileOp, JobStatus, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 pub type FileOpResult = Result<(), FileOpError>;
@@ -43,7 +44,11 @@ struct Daemon {
     pending: HashMap<RequestId, Sender<Response>>,
     /// The file operations the daemon is doing, for any window
     jobs: Entity<Vec<JobStatus>>,
+    /// Called with each event another window broadcasts
+    event_handlers: Vec<EventHandler>,
 }
+
+type EventHandler = Rc<dyn Fn(AppEvent, &mut App)>;
 
 impl Global for Daemon {}
 
@@ -54,7 +59,27 @@ pub fn init(cx: &mut App) {
         next_id: 0,
         pending: HashMap::new(),
         jobs,
+        event_handlers: Vec::new(),
     });
+}
+
+/// Tells the other windows about `event`, through the daemon. Nothing
+/// answers: when the daemon can't be reached, the event is lost.
+pub fn broadcast(event: AppEvent, cx: &mut App) {
+    connect_if_needed(cx);
+    let daemon = cx.global_mut::<Daemon>();
+    let Connection::Connected(sender) = &mut daemon.connection else {
+        return;
+    };
+    if let Err(e) = send(sender, &Request::Broadcast { event }) {
+        log::error!("Could not reach the daemon: {e}");
+        daemon.connection = Connection::NotConnected;
+    }
+}
+
+/// Calls `handler` with each event another window broadcasts.
+pub fn on_event(cx: &mut App, handler: impl Fn(AppEvent, &mut App) + 'static) {
+    cx.global_mut::<Daemon>().event_handlers.push(Rc::new(handler));
 }
 
 /// The file operations the daemon is doing, asked by this window or another
@@ -312,8 +337,15 @@ fn read_responses(receiver: RecvHalf, cx: &mut App) {
 
 fn answer(response: Response, cx: &mut App) {
     let Some(id) = response.id() else {
-        if let Response::Jobs { jobs } = response {
-            set_jobs(jobs, cx);
+        match response {
+            Response::Jobs { jobs } => set_jobs(jobs, cx),
+            Response::Event { event } => {
+                // Copied, so that the handlers can borrow the app
+                for handler in cx.global::<Daemon>().event_handlers.clone() {
+                    handler(event, cx);
+                }
+            }
+            _ => {}
         }
         return;
     };

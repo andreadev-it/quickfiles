@@ -1,10 +1,10 @@
 use std::path::PathBuf;
-use gpui::{Entity, EventEmitter, InteractiveElement, MouseButton, ParentElement, Render, Styled, div, prelude::FluentBuilder};
+use gpui::{Entity, EventEmitter, InteractiveElement, ParentElement, Render, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder};
 
 use quickfiles_core::config::Config;
 use crate::structs::ThemeExtension;
 use crate::components::{KeyHint, SidebarSection, icon};
-use crate::features::markers::navigate_to_marker;
+use crate::features::markers::open_marker;
 use crate::features::transfer::{ItemsDropped, receive_drops};
 use crate::input::{self, InputState, Operator};
 use crate::structs::{Markers, StateExtension};
@@ -38,13 +38,14 @@ impl Render for MarkersPanel {
             Some(Operator::SetMarker | Operator::GoToMarker | Operator::DeleteMarker)
         );
         let rows = self.markers.read(cx).iter().map(|marker| {
-            let letter = marker.letter;
             let destination = marker.path.clone();
+            let folder = marker.path.clone();
             div()
                 // Hover needs an id: GPUI keeps the hover state per element id
-                .id(("marker", letter as u64))
+                .id(("marker", marker.id.as_u64()))
                 .hover(|div| div.bg(theme.hover_background))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| navigate_to_marker(letter, cx))
+                // On release, so that pressing on a marker to drag it doesn't open it
+                .on_click(move |_, _, cx| open_marker(folder.clone(), cx))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -61,7 +62,7 @@ impl Render for MarkersPanel {
                         .text_ellipsis()
                         .child(marker.name())
                 )
-                .child(KeyHint::new(letter.to_string(), show_hints))
+                .children(marker.letter.map(|letter| KeyHint::new(letter.to_string(), show_hints)))
                 .map(|row| receive_drops(row, cx.listener(move |_, paths: &[PathBuf], window, cx| {
                     cx.emit(ItemsDropped::new(paths.to_vec(), destination.clone(), window));
                 })))

@@ -1,6 +1,9 @@
+use std::path::PathBuf;
 use gpui::{Action, AnyElement, App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
+use quickfiles_core::protocol::AppEvent;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use crate::daemon;
 use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
 use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
@@ -31,22 +34,33 @@ pub struct DeleteMarker {
 }
 
 /// Markers are app-wide, so their actions are handled globally.
+/// Another window that changes them has them read again here.
 pub fn init(cx: &mut App) {
     cx.on_action(set_marker);
     cx.on_action(go_to_marker);
     cx.on_action(delete_marker);
+    daemon::on_event(cx, |event, cx| {
+        if event == AppEvent::MarkersChanged {
+            let markers = cx.state().markers.clone();
+            markers.update(cx, |markers, cx| markers.reload(cx));
+        }
+    });
 }
 
 fn delete_marker(action: &DeleteMarker, cx: &mut App) {
     let markers = cx.state().markers.clone();
-    markers.update(cx, |markers, cx| markers.delete(action.letter, cx));
+    markers.update(cx, |markers, cx| {
+        if let Some(id) = markers.by_letter(action.letter).map(|marker| marker.id) {
+            markers.remove(id, cx);
+        }
+    });
 }
 
 fn set_marker(action: &SetMarker, cx: &mut App) {
     let tab = cx.get_cur_tab();
     let path = tab.read(cx).path();
     let markers = cx.state().markers.clone();
-    markers.update(cx, |markers, cx| markers.set(action.letter, path, cx));
+    markers.update(cx, |markers, cx| markers.add(Some(action.letter), path, cx));
 }
 
 fn go_to_marker(action: &GoToMarker, cx: &mut App) {
@@ -59,9 +73,13 @@ fn go_to_marker(action: &GoToMarker, cx: &mut App) {
 /// Navigates the current tab to the marker saved under `letter`, if any.
 pub fn navigate_to_marker(letter: char, cx: &mut App) {
     let markers = cx.state().markers.read(cx);
-    let Some(path) = markers.get(letter).cloned() else {
-        return;
-    };
+    if let Some(path) = markers.get(letter).cloned() {
+        open_marker(path, cx);
+    }
+}
+
+/// Navigates the current tab to a marker's folder.
+pub fn open_marker(path: PathBuf, cx: &mut App) {
     // The selection is the one the tab remembers for the folder
     cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(path, None, cx));
 }
@@ -106,7 +124,7 @@ impl PickerDelegate for MarkerPicker {
     }
 
     fn confirm(&mut self, marker: &Marker, _: &mut Window, cx: &mut App) {
-        navigate_to_marker(marker.letter, cx);
+        open_marker(marker.path.clone(), cx);
     }
 }
 

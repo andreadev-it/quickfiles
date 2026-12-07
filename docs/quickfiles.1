@@ -1,4 +1,4 @@
-.TH QUICKFILES 1 "2026-12-05" "quickfiles 0.1.0" "User Commands"
+.TH QUICKFILES 1 "2026-12-07" "quickfiles 0.1.0" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
@@ -657,7 +657,10 @@ The user's key bindings.
 The color themes, one JSON file each.
 .TP
 .I \(ti/.local/share/quickfiles/markers
-The markers, one per line: letter, icon and path, separated by a space.
+The markers, one per line: letter, icon and path, separated by a space,
+with
+.B \-
+in place of the letter for a marker without one.
 It can be edited by hand: the order of the lines is that of the picker, and
 the icon is the name of one of the application's icons
 .RB ( folder
