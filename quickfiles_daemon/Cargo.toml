@@ -10,7 +10,7 @@ interprocess = "2.4.6"
 log = "0.4.29"
 md-5 = "0.11.0"
 png = "0.18.1"
-quickfiles_core = { version = "0.1.0", path = "../quickfiles_core" }
+quickfiles_core = { path = "../quickfiles_core" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell"] }
