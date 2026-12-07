@@ -12,15 +12,26 @@ actions!(quickfiles, [OpenThemePicker]);
 
 /// Before any window is opened, since every view draws with the theme.
 pub fn init(theme_name: Option<&str>, cx: &mut App) {
-    let theme = match theme_name {
+    let theme = load_or_default(theme_name, cx);
+    cx.set_global(theme);
+}
+
+/// Applies the theme named in a configuration read again, drawing the windows with it.
+pub fn reload(theme_name: Option<&str>, cx: &mut App) {
+    let theme = load_or_default(theme_name, cx);
+    cx.set_theme(theme);
+}
+
+/// The theme with that name, or the built-in one when there is no name or the theme has problems.
+fn load_or_default(theme_name: Option<&str>, cx: &mut App) -> Theme {
+    match theme_name {
         None => Theme::default(),
         Some(name) => Theme::load(name).unwrap_or_else(|e| {
             log::warn!("Ignoring the theme \"{name}\": {e}");
             cx.toast(Toast::warning(format!("The theme \"{name}\" has problems: using the default one")).details(e.to_string()).persistent());
             Theme::default()
         }),
-    };
-    cx.set_global(theme);
+    }
 }
 
 /// A theme the picker offers.

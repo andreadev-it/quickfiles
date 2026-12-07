@@ -20,7 +20,7 @@ pub struct AppState {
     pub show_date: Entity<bool>,
     /// Shared by the tabs, to paste in one the items cut or copied in another
     pub clipboard: Entity<Option<Clipboard>>,
-    /// The user's configuration, as loaded at startup
+    /// The user's configuration
     pub config: Entity<Config>,
 }
 
@@ -144,6 +144,25 @@ impl AppState {
         });
     }
 
+    /// Replaces the configuration with one read again from the file. The
+    /// settings copied out of it at startup take its values again; the sort
+    /// applies to the tabs opened from now on.
+    pub fn apply_config(&self, config: Config, cx: &mut App) {
+        set_value_and_notify(&self.sidebar_visible, config.sidebar.visible, cx);
+        set_value_and_notify(&self.relative_numbers, config.relative_numbers, cx);
+        set_value_and_notify(&self.show_hidden, config.show_hidden, cx);
+        set_value_and_notify(&self.show_size, config.show_size, cx);
+        set_value_and_notify(&self.show_date, config.show_date, cx);
+        if config.sidebar.visible {
+            refresh_devices(&self.devices, cx);
+        }
+        // Updated in place: the views keep and observe this same entity
+        self.config.update(cx, |current, cx| {
+            *current = config;
+            cx.notify();
+        });
+    }
+
     pub fn toggle_relative_numbers(&self, cx: &mut App) {
         self.relative_numbers.update(cx, |enabled, cx| {
             *enabled = !*enabled;
@@ -186,6 +205,16 @@ impl StateExtension for App {
     fn update_state<R>(&mut self, f: impl FnOnce(&mut AppState, &mut App) -> R) -> R {
         self.update_global::<AppState, _>(f)
     }
+}
+
+/// Notifies the observers only when the value changes.
+fn set_value_and_notify<T: PartialEq + 'static>(entity: &Entity<T>, value: T, cx: &mut App) {
+    entity.update(cx, |current, cx| {
+        if *current != value {
+            *current = value;
+            cx.notify();
+        }
+    });
 }
 
 fn refresh_devices(devices: &Entity<Vec<Device>>, cx: &mut App) {
