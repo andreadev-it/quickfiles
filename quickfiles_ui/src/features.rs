@@ -8,6 +8,7 @@ pub mod focus;
 pub mod relative_numbers;
 pub mod hidden_files;
 pub mod columns;
+pub mod config;
 pub mod fuzzy;
 pub mod file_picker;
 pub mod themes;
@@ -21,6 +22,7 @@ pub fn init(cx: &mut gpui::App) {
     relative_numbers::init(cx);
     hidden_files::init(cx);
     columns::init(cx);
+    config::init(cx);
 }
 pub mod execute;
 pub mod transfer;

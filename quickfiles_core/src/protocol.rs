@@ -80,6 +80,8 @@ pub enum Request {
 pub enum AppEvent {
     /// The markers file was saved
     MarkersChanged,
+    /// The configuration file was read again, and the other windows should read it too
+    ConfigReloaded,
 }
 
 impl Request {

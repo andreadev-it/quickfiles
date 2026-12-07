@@ -490,6 +490,12 @@ Comments are allowed, on their own lines only, starting with
 .BR // .
 .B quickfiles default config
 prints the default file.
+.PP
+The file is read at startup.
+After changing it, the command palette's
+.B Reload config
+reads it again in every open window, theme included.
+The sort order applies to the tabs opened afterwards.
 .TP
 .BR start_folder " (string, default: the home folder)"
 The folder opened at startup and in new tabs.
