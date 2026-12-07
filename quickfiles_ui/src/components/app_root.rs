@@ -1,5 +1,6 @@
-use gpui::{prelude::*, AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, anchored, div, hsla, px};
-use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension, ThemeExtension}};
+use gpui::{AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, actions, anchored, div, hsla, prelude::*, px};
+use quickfiles_core::config::Config;
+use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list}, features::toasts::ToastExtension, structs::{AppState, StateExtension, ThemeExtension, Toast}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
@@ -13,6 +14,8 @@ use crate::features::toasts::toasts;
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
 use crate::input::MODAL_CONTEXT;
+
+actions!(quickfiles, [ReloadConfig]);
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -242,6 +245,18 @@ impl AppRoot {
         self.statusbar_view.update(cx, |statusbar, cx| statusbar.toggle_operations(window, cx));
     }
 
+    fn reload_config(&mut self, _: &ReloadConfig, _: &mut Window, cx: &mut Context<Self>) {
+        cx.update_state(|state, cx| {
+            let res_config = Config::load();
+            match res_config {
+                Err(_) => cx.toast(Toast::error("Cannot reload config").details("Something went wrong")),
+                Ok(new_config) => state.config = cx.new(|_| new_config)
+            }
+        });
+        
+        cx.notify();
+    }
+
     /// The modal over a backdrop that dismisses it when clicked, with either button.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
         // Clicks on the modal don't reach the backdrop
@@ -312,6 +327,7 @@ impl Render for AppRoot {
             .on_action(cx.listener(Self::focus_left))
             .on_action(cx.listener(Self::focus_right))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::reload_config))
             .relative()
             .flex()
             .flex_col()
