@@ -1,5 +1,5 @@
 use gpui::{App, Context, SharedString, Window};
-use crate::components::TOAST_SLIDE_DURATION;
+use crate::components::{OneShotHandler, TOAST_SLIDE_DURATION};
 
 pub type ToastId = usize;
 
@@ -27,7 +27,7 @@ pub struct Toast {
 pub struct ToastAction {
     pub label: SharedString,
     /// Taken when the button is clicked
-    handler: Option<Box<dyn FnOnce(&mut Window, &mut App)>>,
+    handler: Option<OneShotHandler>,
 }
 
 impl Toast {

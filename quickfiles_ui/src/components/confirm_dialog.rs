@@ -1,19 +1,17 @@
 //! A modal that asks to confirm an action, with Yes and No.
 
 use gpui::{App, AppContext, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
-use crate::components::{AppRoot, ButtonVariant, ModalDismissed, button};
+use crate::components::{AppRoot, ButtonVariant, ModalDismissed, OneShotHandler, button};
 use crate::structs::ThemeExtension;
 
 const KEY_CONTEXT: &str = "ConfirmDialog";
 const WIDTH: f32 = 420.0;
 
-type ConfirmHandler = Box<dyn FnOnce(&mut Window, &mut App)>;
-
 pub struct ConfirmDialog {
     title: SharedString,
     message: SharedString,
     /// Called only with Yes; No, Escape and a click outside do nothing
-    on_confirm: Option<ConfirmHandler>,
+    on_confirm: Option<OneShotHandler>,
     focus_handle: FocusHandle,
 }
 

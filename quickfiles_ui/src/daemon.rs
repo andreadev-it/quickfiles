@@ -45,10 +45,10 @@ struct Daemon {
     /// The file operations the daemon is doing, for any window
     jobs: Entity<Vec<JobStatus>>,
     /// Called with each event another window broadcasts
-    event_handlers: Vec<EventHandler>,
+    event_handlers: Vec<AppEventHandler>,
 }
 
-type EventHandler = Rc<dyn Fn(AppEvent, &mut App)>;
+type AppEventHandler = Rc<dyn Fn(AppEvent, &mut App)>;
 
 impl Global for Daemon {}
 

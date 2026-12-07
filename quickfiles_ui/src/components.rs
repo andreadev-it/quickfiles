@@ -62,4 +62,10 @@ pub use help_dialog::HelpDialog;
 pub use search::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, SearchChanged, SearchConfirmed, SearchDismissed};
 pub use device_tooltip::{DeviceTooltip, device_tooltip};
 
+/// Called each time something happens, like a row clicked: shared by all the
+/// elements that can report it.
 pub type EventHandler<E> = std::sync::Arc<dyn Fn(E, &mut gpui::Window, &mut gpui::App) + 'static>;
+
+/// Run once at most, like the Yes of a dialog or the button of a toast: it
+/// can consume what it captured.
+pub type OneShotHandler = Box<dyn FnOnce(&mut gpui::Window, &mut gpui::App)>;
