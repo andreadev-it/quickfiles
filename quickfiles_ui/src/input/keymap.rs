@@ -12,7 +12,7 @@ const OPERATOR_PREFIX: &str = "operator::";
 /// the keymap can only choose which key starts them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operator {
-    SetMarker,
+    AddMarker,
     GoToMarker,
     DeleteMarker,
 }
@@ -20,7 +20,8 @@ pub enum Operator {
 impl Operator {
     fn from_name(name: &str) -> Option<Self> {
         match name {
-            "SetMarker" => Some(Self::SetMarker),
+            // "SetMarker" is its older name, kept for the keymaps written with it
+            "AddMarker" | "SetMarker" => Some(Self::AddMarker),
             "GoToMarker" => Some(Self::GoToMarker),
             "DeleteMarker" => Some(Self::DeleteMarker),
             _ => None,
@@ -30,7 +31,7 @@ impl Operator {
     /// Name of the action dispatched once the character is typed.
     pub fn action_name(self) -> &'static str {
         match self {
-            Self::SetMarker => "markers::SetMarker",
+            Self::AddMarker => "markers::AddMarker",
             Self::GoToMarker => "markers::GoToMarker",
             Self::DeleteMarker => "markers::DeleteMarker",
         }
@@ -161,12 +162,14 @@ mod tests {
     fn parses_actions_operators_and_comments() {
         let keymap = Keymap::parse(&[r#"
             // a comment
-            { "Ctx": { "g t": "tabs::Next", "m": "operator::SetMarker" } }
+            { "Ctx": { "g t": "tabs::Next", "m": "operator::AddMarker", "M": "operator::SetMarker" } }
         "#], any_action).unwrap();
         let mut bindings = keymap.bindings_for(&["Ctx"]);
-        bindings.sort_by_key(|b| b.keys.len());
-        assert_eq!(bindings[0].keys, vec!["m"]);
-        assert_eq!(bindings[0].target, Target::Operator(Operator::SetMarker));
+        bindings.sort_by_key(|b| b.keys.concat());
+        assert_eq!(bindings[0].keys, vec!["M"]);
+        assert_eq!(bindings[0].target, Target::Operator(Operator::AddMarker));
+        assert_eq!(bindings[2].keys, vec!["m"]);
+        assert_eq!(bindings[2].target, Target::Operator(Operator::AddMarker));
         assert_eq!(bindings[1].keys, vec!["g", "t"]);
         assert_eq!(bindings[1].target, Target::Action { name: "tabs::Next".into(), args: None });
     }

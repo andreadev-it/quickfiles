@@ -155,7 +155,7 @@ A lone
 is not a count but the key that goes to the root.
 .SS View
 .TP 16
-.B ctrl\-h
+.B z h
 Shows or hides the hidden files.
 .TP
 .B ctrl\-b
@@ -379,15 +379,23 @@ instead.
 A group that does not exist asks for confirmation first.
 When two items would end up with the same name, neither is renamed.
 .SH MARKERS
-A marker remembers a folder under a letter:
+A marker is used to keep a quick link to a folder, readily accessible in the
+sidebar.
+It can also have a letter:
 .BR a \(en z
 and
 .BR A \(en Z
-are different markers.
+are different letters.
 Markers are shared by the whole application and kept between runs.
+Markers without a related letter can be opened from the sidebar or the marker
+picker.
 .TP 16
 .BI m " letter"
 Marks the current folder with the letter.
+.TP
+.B M
+Marks the current folder without specifying a letter.
+A folder that already has a marker is left as it is.
 .TP
 .BI \(aq " letter"
 Goes to the marker's folder.
@@ -409,6 +417,31 @@ Marking a letter already in use changes its folder but keeps its position and
 icon.
 On the first run, quickfiles creates markers for the home folder, the
 downloads and the other user folders.
+.SH SIDEBAR
+The sidebar lists the markers, then the disks.
+Clicking one opens it.
+It can also take the focus, to go through them with a cursor:
+.TP 16
+.B ctrl\-h
+Focuses the sidebar, from the files.
+.TP
+.B ctrl\-l
+Gives the focus back to the files.
+.TP
+.BR j ", " down ", " k ", " up
+Next or previous marker or disk.
+.TP
+.BR "g g" ", " G
+First or last one.
+.TP
+.B enter
+Opens the marker or the disk, and gives the focus back to the files.
+.TP
+.B delete
+Deletes the marker.
+.TP
+.BR J ", " K
+Moves the marker one place down or up.
 .SH PICKERS
 Pickers are fuzzy search windows: typing a few letters of a name, even not
 consecutive, narrows the results.
@@ -562,7 +595,9 @@ The bindings are grouped by context:
 .B Global
 applies everywhere,
 .B CurrentFolder
-only while the list of files has the focus.
+only while the list of files has the focus, and
+.B Sidebar
+only while the sidebar has it.
 Keys are written like
 .BR a ,
 .BR G ,
@@ -608,6 +643,15 @@ starts from an empty name.
 .I key
 is one of the values of
 .BR sort.key .
+.TP
+.BI markers::AddMarker " " { \(dqletter\(dq ": " \(dq letter \(dq }
+Marks the current folder with the letter; without the argument, with no letter.
+.TP
+.BI markers::GoToMarker " " { \(dqletter\(dq ": " \(dq letter \(dq }
+Goes to the marker that is related to that letter.
+.TP
+.BI markers::DeleteMarker " " { \(dqletter\(dq ": " \(dq letter \(dq }
+Deletes the marker related to that letter.
 .PP
 These actions take a
 .B count
@@ -618,13 +662,20 @@ argument, 1 when omitted, which a count typed before the keys replaces:
 .BR JumpBack ,
 .B JumpForward
 and
-.BR ToggleSelection .
+.BR ToggleSelection ;
+.B sidebar::SelectNext
+and
+.BR SelectPrev .
 Values starting with
 .B operator::
 wait for one more character, like the markers' letter
-.RB ( operator::SetMarker ,
+.RB ( operator::AddMarker ,
 .BR operator::GoToMarker ,
-.BR operator::DeleteMarker ).
+.BR operator::DeleteMarker ),
+which run the actions of the same name with that letter.
+.B operator::SetMarker
+is still accepted for
+.BR operator::AddMarker .
 .SH THEMES
 A theme is a JSON file in the themes folder; the
 .B theme

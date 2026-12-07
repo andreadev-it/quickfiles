@@ -8,15 +8,17 @@ use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
 use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
-use crate::structs::{Marker, StateExtension, ThemeExtension};
+use crate::features::toasts::{ToastExtension, item_name};
+use crate::structs::{Marker, MarkerAdded, StateExtension, ThemeExtension, Toast};
 
 actions!(quickfiles, [OpenMarkerPicker]);
 
-/// Remembers the current folder under `letter`.
+/// Marks the current folder, under `letter` or without a letter.
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = markers)]
-pub struct SetMarker {
-    pub letter: char,
+pub struct AddMarker {
+    #[serde(default)]
+    pub letter: Option<char>,
 }
 
 /// Navigates to the marker saved under `letter`, or to the device of a digit.
@@ -36,7 +38,7 @@ pub struct DeleteMarker {
 /// Markers are app-wide, so their actions are handled globally.
 /// Another window that changes them has them read again here.
 pub fn init(cx: &mut App) {
-    cx.on_action(set_marker);
+    cx.on_action(add_marker);
     cx.on_action(go_to_marker);
     cx.on_action(delete_marker);
     daemon::on_event(cx, |event, cx| {
@@ -56,11 +58,14 @@ fn delete_marker(action: &DeleteMarker, cx: &mut App) {
     });
 }
 
-fn set_marker(action: &SetMarker, cx: &mut App) {
+fn add_marker(action: &AddMarker, cx: &mut App) {
     let tab = cx.get_cur_tab();
     let path = tab.read(cx).path();
     let markers = cx.state().markers.clone();
-    markers.update(cx, |markers, cx| markers.add(Some(action.letter), path, cx));
+    let added = markers.update(cx, |markers, cx| markers.add(action.letter, path.clone(), cx));
+    if let Some(MarkerAdded::AlreadyMarked(_)) = added {
+        cx.toast(Toast::info(format!("{} already has a marker", item_name(&path))));
+    }
 }
 
 fn go_to_marker(action: &GoToMarker, cx: &mut App) {

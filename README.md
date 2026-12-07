@@ -119,10 +119,11 @@ cd "$(quickfiles)"      # changes the shell's folder to the one left open
 | `a` | Create a file, or a folder if the name ends with `/` |
 | `f2` / `s` | Rename / rename from an empty name |
 | `/` | Filter; `ctrl-h` in the filter for find and replace |
-| `m` *letter* / `'` *letter* | Set a marker / go to a marker |
+| `m` *letter* / `M` / `'` *letter* | Set a marker / set one without a letter / go to a marker |
 | `ctrl-p` | Find a file in the subfolders |
 | `ctrl-t` `ctrl-w` `gt` `gT` | New tab, close tab, next and previous tab |
-| `ctrl-h` `ctrl-b` | Show hidden files, show the sidebar |
+| `z h` `ctrl-b` | Show hidden files, show the sidebar |
+| `ctrl-h` `ctrl-l` | Focus the sidebar, back to the files |
 | `o n` `o s` `o m` | Sort by name, size, date |
 
 ## Configuration

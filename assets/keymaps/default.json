@@ -18,7 +18,9 @@
         "ctrl-j": "quickfiles::ToggleOperations",
         "ctrl-b": "quickfiles::ToggleSidebar",
         "ctrl-n": "quickfiles::ToggleRelativeNumbers",
-        "ctrl-h": "quickfiles::ToggleHiddenFiles",
+        "z h": "quickfiles::ToggleHiddenFiles",
+        "ctrl-h": "quickfiles::FocusLeft",
+        "ctrl-l": "quickfiles::FocusRight",
         "z s": "quickfiles::ToggleSizeColumn",
         "z d": "quickfiles::ToggleDateColumn",
         "t n": "quickfiles::AddTab",
@@ -43,7 +45,8 @@
         "G": "current_folder::GoToBottom",
         "ctrl-d": "current_folder::ScrollHalfPageDown",
         "ctrl-u": "current_folder::ScrollHalfPageUp",
-        "m": "operator::SetMarker",
+        "m": "operator::AddMarker",
+        "M": "markers::AddMarker",
         "'": "operator::GoToMarker",
         "\"": "operator::DeleteMarker",
         "space": "current_folder::ToggleSelection",
@@ -70,5 +73,17 @@
         "a": "current_folder::Create",
         "ctrl-r": "current_folder::RefreshFolder",
         "f5": "current_folder::RefreshFolder"
+    },
+    "Sidebar": {
+        "j": "sidebar::SelectNext",
+        "down": "sidebar::SelectNext",
+        "k": "sidebar::SelectPrev",
+        "up": "sidebar::SelectPrev",
+        "g g": "sidebar::GoToTop",
+        "G": "sidebar::GoToBottom",
+        "enter": "sidebar::Open",
+        "delete": "sidebar::DeleteMarker",
+        "J": "sidebar::MoveMarkerDown",
+        "K": "sidebar::MoveMarkerUp"
     }
 }
