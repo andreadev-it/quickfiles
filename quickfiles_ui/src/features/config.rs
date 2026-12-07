@@ -1,10 +1,11 @@
-//! Reading the configuration file again while the app runs. The window that
-//! reloads it tells the others through the daemon, so they read it too.
+//! Reading the configuration file and the keymap again while the app runs.
+//! The window that reloads them tells the others through the daemon, so they
+//! read them too.
 
 use gpui::{App, actions};
 use quickfiles_core::config::Config;
 use quickfiles_core::protocol::AppEvent;
-use crate::daemon;
+use crate::{daemon, input};
 use crate::features::themes;
 use crate::features::toasts::ToastExtension;
 use crate::structs::{StateExtension, Toast};
@@ -38,9 +39,11 @@ fn reload_config_action(_: &ReloadConfig, cx: &mut App) {
 }
 
 /// Reads the configuration file and applies it to this window, theme
-/// included; with an error, the configuration in use is kept.
+/// included; with an error, the configuration in use is kept. The keymap is
+/// read again too, falling back to the default one on its own errors.
 fn reload_config(cx: &mut App) -> Result<(), quickfiles_core::config::ConfigError> {
     let config = Config::load()?;
+    input::reload_keymap(cx);
     themes::reload(config.theme.as_deref(), cx);
     cx.update_state(|state, cx| state.apply_config(config, cx));
     Ok(())

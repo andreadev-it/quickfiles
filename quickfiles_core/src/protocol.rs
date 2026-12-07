@@ -80,7 +80,7 @@ pub enum Request {
 pub enum AppEvent {
     /// The markers file was saved
     MarkersChanged,
-    /// The configuration file was read again, and the other windows should read it too
+    /// The configuration file and the keymap were read again, and the other windows should read them too
     ConfigReloaded,
 }
 
