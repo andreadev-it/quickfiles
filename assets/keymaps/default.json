@@ -85,6 +85,7 @@
         "G": "sidebar::GoToBottom",
         "enter": "sidebar::Open",
         "delete": "sidebar::DeleteMarker",
+        "i": "sidebar::ChangeMarkerIcon",
         "J": "sidebar::MoveMarkerDown",
         "K": "sidebar::MoveMarkerUp"
     }

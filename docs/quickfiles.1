@@ -420,7 +420,8 @@ On the first run, quickfiles creates markers for the home folder, the
 downloads and the other user folders.
 .SH SIDEBAR
 The sidebar lists the markers, then the disks.
-Clicking one opens it; the right click opens a menu to delete a marker.
+Clicking one opens it; the right click opens a menu to change a marker's icon
+or delete the marker.
 A marker can be dragged to another place of the list.
 It can also take the focus, to go through them with a cursor:
 .TP 16
@@ -442,6 +443,9 @@ Opens the marker or the disk, and gives the focus back to the files.
 .B delete
 Deletes the marker.
 .TP
+.B i
+Changes the marker's icon, chosen in a picker by its name.
+.TP
 .BR J ", " K
 Moves the marker one place down or up.
 .SH PICKERS
@@ -462,6 +466,10 @@ They act on the element the palette was opened from.
 .TP
 .B ctrl\-k ctrl\-t
 Color themes.
+.TP
+.B i
+Icons, from the sidebar, for the marker under the cursor; its current icon
+is the first one.
 .PP
 Inside a picker:
 .TP 16
@@ -494,8 +502,9 @@ prints the default file.
 The file is read at startup.
 After changing it, the command palette's
 .B Reload config
-reads it again in every open window, together with the theme and
-.BR keymap.json .
+reads it again in every open window, together with the theme,
+.B keymap.json
+and the icons folder.
 The sort order applies to the tabs opened afterwards.
 .TP
 .BR start_folder " (string, default: the home folder)"
@@ -718,13 +727,27 @@ The user's key bindings.
 .I \(ti/.config/quickfiles/themes/
 The color themes, one JSON file each.
 .TP
+.I \(ti/.config/quickfiles/icons/
+The user's icons, one SVG file each, named after the icon
+.RB ( folder.svg
+is the icon
+.BR folder ).
+They replace the application's icons with the same name, and the new names
+can be chosen for the markers too; a name cannot have spaces.
+Icons are drawn in a single color, that of the theme: drawings with lines or
+filled shapes work best, colors are lost.
+The folder is read at startup and with the command palette's
+.BR "Reload config" ;
+an icon already shown that changes looks the same until quickfiles restarts.
+Files that are not valid SVG are ignored, with a warning.
+.TP
 .I \(ti/.local/share/quickfiles/markers
 The markers, one per line: letter, icon and path, separated by a space,
 with
 .B \-
 in place of the letter for a marker without one.
 It can be edited by hand: the order of the lines is that of the picker, and
-the icon is the name of one of the application's icons
+the icon is the name of one of the application's icons or of the user's
 .RB ( folder
 when it does not exist).
 Invalid lines are ignored, with a warning.
