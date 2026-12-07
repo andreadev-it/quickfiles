@@ -68,7 +68,7 @@ pub fn input_state(cx: &App) -> Entity<InputState> {
 /// Loads the keymap and starts handling keystrokes.
 pub fn init(cx: &mut App) {
     let keymap = Rc::new(load_keymap(cx));
-    cx.set_global(GlobalKeymap(keymap.clone()));
+    cx.set_global(GlobalKeymap(keymap));
     let state = cx.new(|_| InputState::default());
     cx.set_global(GlobalInputState(state.clone()));
 
@@ -80,6 +80,8 @@ pub fn init(cx: &mut App) {
         if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT) || context.contains(MODAL_CONTEXT)) {
             return;
         }
+        // Taken at each keystroke, since `reload_keymap` replaces it
+        let keymap = cx.global::<GlobalKeymap>().0.clone();
         let contexts = active_contexts(&keymap, &event.context_stack);
         let bindings = keymap.bindings_for(&contexts);
 
@@ -101,6 +103,18 @@ pub fn init(cx: &mut App) {
         }
         cx.stop_propagation();
     }).detach();
+}
+
+/// Reads the keymap files again and uses them from the next keystroke; the
+/// keys typed so far are dropped, since they belonged to the old keymap.
+/// An invalid user keymap is reported and the default one is used.
+pub fn reload_keymap(cx: &mut App) {
+    let keymap = Rc::new(load_keymap(cx));
+    cx.set_global(GlobalKeymap(keymap));
+    input_state(cx).update(cx, |state, cx| {
+        state.reset();
+        cx.notify();
+    });
 }
 
 /// The keys that run the action `name` from the focused element, like "g t". Requires `init`.
