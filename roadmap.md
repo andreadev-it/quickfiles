@@ -4,6 +4,7 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 
 ## Next developments
 
+- **Jump to the settings folder** using `CTRL-,` as a default keybind.
 - **Jump to frequent folders**, like `z` and zoxide: typing part of a name enters the folder that matches it with the best score, combining how often and how recently it was visited.
 - **Preview of text files and metadata**, next to the image preview that already exists, read in the background, with settings to choose what is previewed.
 - **Automatic refresh** of the folders shown when they change on disk, whether the change comes from quickfiles or from another program.
