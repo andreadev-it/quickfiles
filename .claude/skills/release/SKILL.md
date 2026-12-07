@@ -10,7 +10,7 @@ Two kinds of release come out of `.github/workflows/build.yml`:
 - **`continuous`**: a prerelease rebuilt at every push on `main`. Nothing to do for it.
 - **`vX.Y.Z`**: one per version tag pushed on `main`, never changed once published. GitHub marks the highest version as Latest, and the install scripts download that one by default.
 
-The version lives only in `[workspace.package]` of the root `Cargo.toml`; every crate inherits it. The app compares it with the last version run to show the update toast, with a link to the release of that tag, so the tag and `Cargo.toml` must always match.
+The version lives only in `[workspace.package]` of the root `Cargo.toml`; every crate inherits it, and the crates depend on each other by `path` only, without a `version`, so nothing else in the manifests changes. Keep it that way when adding a dependency between crates. The app compares it with the last version run to show the update toast, with a link to the release of that tag, so the tag and `Cargo.toml` must always match.
 
 ## Choosing the number
 
@@ -23,6 +23,7 @@ The version changes on `dev`, so that `main` and `dev` end on the same commit an
 ```sh
 git switch dev && git pull --ff-only
 # set version = "X.Y.Z" in [workspace.package] of the root Cargo.toml
+# and "quickfiles X.Y.Z" in the .TH line of docs/quickfiles.1, with today's date
 cargo check                      # updates Cargo.lock: CI builds with --locked
 git commit -am "vX.Y.Z"
 git switch main && git pull --ff-only
@@ -53,4 +54,8 @@ curl -fsS "https://api.github.com/repos/andreadev-it/quickfiles/actions/runs?per
 curl -fsSLI -o /dev/null -w '%{url_effective}\n' https://github.com/andreadev-it/quickfiles/releases/latest
 ```
 
-The run for the tag must end with `success`, and the second command must print `.../releases/tag/vX.Y.Z`. The release notes are generated from the commits since the previous tag.
+The run for the tag must end with `success`, and the second command must print `.../releases/tag/vX.Y.Z`.
+
+## Release notes
+
+CI writes the notes from the changes since the previous tag; don't replace them. The user reviews and edits them by hand, since the app's update toast links to that page: when the tag is pushed, give the user the link to the release, `https://github.com/andreadev-it/quickfiles/releases/tag/vX.Y.Z`, even if CI hasn't published it yet.
