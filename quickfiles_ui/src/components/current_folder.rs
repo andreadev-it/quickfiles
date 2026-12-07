@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use gpui::{Action, App, AsyncApp, ClipboardItem, SharedString, DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDragPaths, FocusHandle, Focusable, FontWeight, Render, ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px};
 use quickfiles_core::config::{DeleteMode, SortKey, SortOrder};
+use quickfiles_core::paths::config_dir;
 use quickfiles_core::protocol::FileOp;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -20,7 +21,7 @@ use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
 use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput, show_confirm_dialog, show_context_menu};
 
-actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker]);
+actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker, GoToConfig]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -361,6 +362,16 @@ impl CurrentFolder {
             let path = tab.path();
             if let Some(root) = path.ancestors().last().filter(|root| *root != path) {
                 tab.navigate_to(root.to_path_buf(), cx);
+            }
+        });
+    }
+
+    fn go_config(&mut self, _: &GoToConfig, _: &mut Window, cx: &mut Context<Self>) {
+        self.tab.update(cx, |tab, cx| {
+            let path = config_dir();
+            match path {
+                None => cx.toast(Toast::error("Cannot retrieve configuration path").details("Something seems wrong in the setup. Please, check the logs or create an issue on Github.")),
+                Some(path) => tab.navigate_to(path, cx),
             }
         });
     }
@@ -1068,6 +1079,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::open_search))
             .on_action(cx.listener(Self::rename))
             .on_action(cx.listener(Self::create))
+            .on_action(cx.listener(Self::go_config))
             .on_drag_move(cx.listener(Self::on_drag_move::<FileDragPaths>))
             .on_drag_move(cx.listener(Self::on_drag_move::<ExternalPaths>))
             .map(|el| receive_drops(el, cx.listener(|this, paths: &[PathBuf], window, cx| {
