@@ -12,6 +12,7 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 
 ## Other improvements
 
+- Add ability to explore files through FTP/SFTP.
 - Zip archive of the selected items.
 - quickfiles as the system file chooser, the dialog other applications open to pick a file (through xdg-desktop-portal's `FileChooser` on Linux).
 - Folders sorted by size: by number of items, or by total size computed by the daemon (today they are sorted by name among themselves).
