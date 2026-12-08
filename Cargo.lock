@@ -4260,6 +4260,7 @@ dependencies = [
  "globset",
  "ignore",
  "interprocess",
+ "libc",
  "log",
  "postcard",
  "schemars",

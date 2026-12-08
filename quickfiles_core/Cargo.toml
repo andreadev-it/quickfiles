@@ -29,3 +29,7 @@ zbus = { version = "5.19.0", default-features = false, features = ["async-io", "
 # To eject the drives, like "Safely Remove Hardware"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
+
+# kqueue, to be told when a volume is mounted or unmounted: already built for GPUI
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.184"

@@ -1,10 +1,16 @@
 //! Ejecting the drives on Windows, as "Safely Remove Hardware" does: Windows
 //! is asked to remove the disk's device, and refuses while a program uses it.
+//! Windows also tells when a volume arrives or goes away.
 
+use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::Path;
+use std::sync::mpsc::Sender;
+use std::sync::{Mutex, PoisonError};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_DEVNODE_STATUS_FLAGS, CM_Get_DevNode_Status, CM_Get_Parent, CM_PROB, CM_Request_Device_EjectW, CR_SUCCESS,
+    CM_DEVNODE_STATUS_FLAGS, CM_Get_DevNode_Status, CM_Get_Parent, CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA,
+    CM_NOTIFY_FILTER, CM_NOTIFY_FILTER_0, CM_NOTIFY_FILTER_0_0, CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CM_PROB,
+    CM_Register_Notification, CM_Request_Device_EjectW, CR_SUCCESS, HCMNOTIFICATION,
     DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, DN_REMOVABLE, HDEVINFO, PNP_VETO_TYPE, PNP_VetoTypeUnknown,
     SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
     SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
@@ -16,13 +22,38 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_EJECT_MEDIA,
+    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_DISK, GUID_DEVINTERFACE_VOLUME, IOCTL_STORAGE_EJECT_MEDIA,
     IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_MEDIA_REMOVAL, IOCTL_STORAGE_QUERY_PROPERTY, PREVENT_MEDIA_REMOVAL,
     PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
     StorageDeviceProperty,
 };
 use windows::core::PCWSTR;
 use super::DeviceError;
+
+/// Sends a message each time Windows tells that a volume arrived or went
+/// away, from Windows' own threads, until the process ends. Returns at once.
+pub(super) fn listen(sender: Sender<()>) {
+    let filter = CM_NOTIFY_FILTER {
+        cbSize: size_of::<CM_NOTIFY_FILTER>() as u32,
+        FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
+        u: CM_NOTIFY_FILTER_0 { DeviceInterface: CM_NOTIFY_FILTER_0_0 { ClassGuid: GUID_DEVINTERFACE_VOLUME } },
+        ..Default::default()
+    };
+    // Kept, like the registration, as long as the process: the callback may come at any time
+    let context = Box::into_raw(Box::new(Mutex::new(sender)));
+    let mut registration = HCMNOTIFICATION::default();
+    let result = unsafe { CM_Register_Notification(&filter, Some(context as *const c_void), Some(volume_changed), &mut registration) };
+    if result != CR_SUCCESS {
+        log::warn!("Not watching the disks: error {}", result.0);
+        drop(unsafe { Box::from_raw(context) });
+    }
+}
+
+unsafe extern "system" fn volume_changed(_: HCMNOTIFICATION, context: *const c_void, _: CM_NOTIFY_ACTION, _: *const CM_NOTIFY_EVENT_DATA, _: u32) -> u32 {
+    let sender = unsafe { &*(context as *const Mutex<Sender<()>>) };
+    let _ = sender.lock().unwrap_or_else(PoisonError::into_inner).send(());
+    0
+}
 
 /// Whether the drive at `mount_point` can be pulled out: a removable one,
 /// like a USB stick, or a disk plugged in from outside, like a USB disk,

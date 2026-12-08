@@ -2,6 +2,9 @@ use std::collections::HashSet;
 use std::env::home_dir;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysinfo::{Disk, DiskKind, Disks};
@@ -113,13 +116,48 @@ pub fn list_devices() -> Vec<Device> {
     mounted.into_iter().chain(mountable).collect()
 }
 
-/// Calls `on_change`, on a thread of its own, each time the disks change:
-/// one is plugged in or removed, mounted or unmounted. Only on Linux for now.
+/// How long the system's notices must stop before the change is told: a
+/// disk plugged in sends many, for the drive, its partitions and their mounts.
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// Windows gives a drive its letter a little after telling that the volume
+/// arrived: the change is told again after this long.
+#[cfg(windows)]
+const AGAIN_AFTER: Option<Duration> = Some(Duration::from_secs(2));
+#[cfg(not(windows))]
+const AGAIN_AFTER: Option<Duration> = None;
+
+/// Calls `on_change`, on a thread of its own, each time the disks change,
+/// by quickfiles or another program: one is plugged in or removed, mounted
+/// or unmounted. Once for a burst of notices; watches until the process ends.
 pub fn watch(on_change: impl Fn() + Send + 'static) {
+    let (sender, receiver) = mpsc::channel();
     #[cfg(target_os = "linux")]
-    udisks::watch(on_change);
-    #[cfg(not(target_os = "linux"))]
-    let _ = on_change;
+    thread::spawn(move || udisks::listen(sender));
+    #[cfg(target_os = "macos")]
+    thread::spawn(move || macos::listen(sender));
+    #[cfg(windows)]
+    windows::listen(sender);
+    thread::spawn(move || {
+        while receiver.recv().is_ok() {
+            told_after_settling(&receiver, &on_change);
+        }
+    });
+}
+
+/// Calls `on_change` once the notices stop, and again `AGAIN_AFTER` unless
+/// new ones arrive meanwhile, which start over.
+fn told_after_settling(receiver: &Receiver<()>, on_change: &impl Fn()) {
+    loop {
+        while receiver.recv_timeout(SETTLE).is_ok() {}
+        on_change();
+        let Some(delay) = AGAIN_AFTER else { return };
+        match receiver.recv_timeout(delay) {
+            Ok(()) => continue,
+            Err(RecvTimeoutError::Timeout) => return on_change(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
 }
 
 /// Mounts the device and returns where.
@@ -332,6 +370,20 @@ fn is_user_mount(_mount_point: &Path, _file_system: &OsStr, _home: Option<&Path>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_of_notices_is_told_once() {
+        let (sender, receiver) = mpsc::channel();
+        for _ in 0..3 {
+            sender.send(()).unwrap();
+        }
+        drop(sender);
+        let told = std::cell::Cell::new(0);
+        receiver.recv().unwrap();
+        told_after_settling(&receiver, &|| told.set(told.get() + 1));
+        // With the sender gone, not even Windows' second call comes
+        assert_eq!(told.get(), 1);
+    }
 
     fn shown(mount_point: &str, file_system: &str, home: &str) -> bool {
         is_user_mount(Path::new(mount_point), OsStr::new(file_system), Some(Path::new(home)))

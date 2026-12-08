@@ -7,10 +7,8 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::Sender;
 use std::sync::{Mutex, PoisonError};
-use std::thread;
-use std::time::Duration;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
 use zbus::MatchRule;
@@ -156,26 +154,9 @@ impl Snapshot {
     }
 }
 
-/// How long the signals must stop before the change is told: a disk plugged
-/// in sends many, for the drive, its partitions and their mounts.
-const SETTLE: Duration = Duration::from_millis(300);
-
-/// Calls `on_change`, on a thread of its own, after a disk is plugged in or
-/// removed, mounted or unmounted, by quickfiles or another program: once for
-/// a burst of signals. Watches until the process ends.
-pub(super) fn watch(on_change: impl Fn() + Send + 'static) {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || listen(sender));
-    thread::spawn(move || {
-        while receiver.recv().is_ok() {
-            while receiver.recv_timeout(SETTLE).is_ok() {}
-            on_change();
-        }
-    });
-}
-
-/// Sends a message for each signal of UDisks, until the bus goes away.
-fn listen(sender: Sender<()>) {
+/// Sends a message for each signal of UDisks, a disk plugged in or removed,
+/// mounted or unmounted, until the bus goes away.
+pub(super) fn listen(sender: Sender<()>) {
     let messages = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender(SERVICE)
