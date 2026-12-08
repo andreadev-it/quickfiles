@@ -31,6 +31,9 @@ $Asset = 'quickfiles-windows-x86_64.zip'
 
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\quickfiles'
 $Binary = Join-Path $InstallDir 'quickfiles.exe'
+# What a terminal runs when typing 'quickfiles', since PATHEXT puts .COM before .EXE:
+# it waits for quickfiles.exe, which opens without a console, and passes on its output
+$Launcher = Join-Path $InstallDir 'quickfiles.com'
 $Shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'quickfiles.lnk'
 
 # Where quickfiles keeps the user's files, as the directories crate places them for
@@ -133,7 +136,7 @@ function Uninstall-Quickfiles {
             }
         }
     }
-    foreach ($file in @($Binary, $Shortcut)) {
+    foreach ($file in @($Binary, $Launcher, $Shortcut)) {
         if (Test-Path $file) {
             Remove-Item -Force $file
             Write-Host "removed '$file'"
@@ -187,6 +190,14 @@ function Install-Quickfiles {
         Stop-Quickfiles
         New-Item -ItemType Directory -Force $InstallDir | Out-Null
         Copy-Item -Force (Join-Path $tmpDir 'quickfiles.exe') $Binary
+        # Versions up to 0.4.0 have only quickfiles.exe, which has its own console
+        $newLauncher = Join-Path $tmpDir 'quickfiles.com'
+        if (Test-Path $newLauncher) {
+            Copy-Item -Force $newLauncher $Launcher
+        }
+        elseif (Test-Path $Launcher) {
+            Remove-Item -Force $Launcher
+        }
     }
     finally {
         Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
@@ -208,6 +219,7 @@ function Install-Quickfiles {
 
     Write-Host "Installed quickfiles ($ReleaseName):"
     Write-Host "  $Binary"
+    if (Test-Path $Launcher) { Write-Host "  $Launcher" }
     Write-Host "  $Shortcut"
 }
 

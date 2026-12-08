@@ -70,6 +70,8 @@ The uninstall asks whether to also delete the configuration, the themes and the 
 
 Each version is published as a [release](https://github.com/andreadev-it/quickfiles/releases/latest) with `quickfiles-linux-x86_64` and `quickfiles-windows-x86_64.zip`, each with its SHA-256 checksum.
 
+On Windows, keep `quickfiles.exe` and `quickfiles.com` in the same folder: the shortcuts point to `quickfiles.exe`, while in a terminal you type `quickfiles`, without the extension.
+
 Every commit on `main` is also built and published as the [`continuous` prerelease](https://github.com/andreadev-it/quickfiles/releases/tag/continuous), which is replaced at each build: it has the newest changes, but it is a development build, not a tested version.
 
 ### From source
@@ -90,6 +92,8 @@ cd quickfiles
 cargo build --release
 ./target/release/quickfiles
 ```
+
+On Windows, to run it from a terminal as the prebuilt version does, copy `target\release\quickfiles_launcher.exe` next to `quickfiles.exe` as `quickfiles.com`.
 
 ## Usage
 
