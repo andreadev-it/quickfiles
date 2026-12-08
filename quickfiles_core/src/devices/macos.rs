@@ -1,9 +1,11 @@
 //! Mounting and ejecting on macOS with `diskutil`, part of the system. Its
 //! plists are read as JSON, converted by `plutil`, part of the system too.
 
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::ptr;
+use std::sync::mpsc::Sender;
 use serde_json::Value;
 use super::{Device, DeviceError, DeviceKind};
 use crate::files::format_size;
@@ -70,6 +72,54 @@ fn device(identifier: &str) -> Option<Device> {
         filesystem,
         ejectable: false,
     })
+}
+
+/// Sends a message each time a volume is mounted or unmounted: macOS mounts
+/// each one in a folder of `/Volumes`, and kqueue tells when that changes.
+/// Watches until the process ends.
+pub(super) fn listen(sender: Sender<()>) {
+    if let Err(e) = watch_volumes(&sender) {
+        log::warn!("Not watching the disks: {e}");
+    }
+}
+
+fn watch_volumes(sender: &Sender<()>) -> io::Result<()> {
+    // Only to be told of changes: it doesn't keep the volume holding it from being unmounted
+    let folder = unsafe { libc::open(c"/Volumes".as_ptr(), libc::O_EVTONLY) };
+    if folder < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let queue = unsafe { libc::kqueue() };
+    if queue < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let change = libc::kevent {
+        ident: folder as usize,
+        filter: libc::EVFILT_VNODE,
+        flags: libc::EV_ADD | libc::EV_CLEAR,
+        // A folder added or removed inside
+        fflags: libc::NOTE_WRITE,
+        data: 0,
+        udata: ptr::null_mut(),
+    };
+    if unsafe { libc::kevent(queue, &change, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    loop {
+        let mut event = unsafe { std::mem::zeroed::<libc::kevent>() };
+        // Waits until something changes
+        let received = unsafe { libc::kevent(queue, ptr::null(), 0, &mut event, 1, ptr::null()) };
+        if received < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if received > 0 && sender.send(()).is_err() {
+            return Ok(());
+        }
+    }
 }
 
 /// Mounts the volume, like `disk4s1`, and returns where.
