@@ -24,6 +24,7 @@ Also keep `HELP_SECTIONS` in `quickfiles_ui/src/features/help.rs` in line when a
 
 ## How to write it
 
+- First load the `user-docs` skill: the manual says how to use the program, never how it works inside.
 - Describe what the user sees and does, not the implementation. Read the code for the real defaults and values; never guess them.
 - Follow the page's existing style: `.TP` entries with the key or option in `.B`, short sentences ending with a period, `.EX`/`.EE` for examples.
 - Escape for roff: `\-` for every hyphen in options and keys, `\e` for a backslash, `\(ti` for `~`, `\(aq` and `\(dq` for quotes used as keys; a line starting with `.` or `'` needs `\&` first.
