@@ -12,7 +12,8 @@ pub struct AppState {
     pub curtab: Entity<Uuid>,
     pub markers: Entity<Markers>,
     /// The disks, mounted or not, asked to the daemon at startup, each time
-    /// the sidebar is shown and after one is mounted or ejected
+    /// the sidebar is shown, after one is mounted or ejected, and when the
+    /// daemon tells they changed
     pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,

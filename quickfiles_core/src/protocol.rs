@@ -85,14 +85,17 @@ pub enum Request {
     },
 }
 
-/// Something a client changed that the other clients should know about, like
-/// one of the UI's own files: the daemon only passes it on.
+/// Something that changed that the clients should know about: one of the
+/// UI's own files, changed by a client, which the daemon only passes on, or
+/// the disks, which the daemon tells about itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppEvent {
     /// The markers file was saved
     MarkersChanged,
     /// The configuration file and the keymap were read again, and the other windows should read them too
     ConfigReloaded,
+    /// A disk was plugged in or removed, mounted or unmounted
+    DevicesChanged,
 }
 
 impl Request {

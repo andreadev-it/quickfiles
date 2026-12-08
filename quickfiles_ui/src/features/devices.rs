@@ -1,6 +1,7 @@
 use std::path::Path;
 use gpui::App;
 use quickfiles_core::devices::{Device, DeviceError, DeviceKind};
+use quickfiles_core::protocol::AppEvent;
 use crate::daemon;
 use crate::features::tabs::TabExtension;
 use crate::features::toasts::ToastExtension;
@@ -16,6 +17,15 @@ pub fn device_key(index: usize) -> Option<char> {
 
 pub fn device_index(key: char) -> Option<usize> {
     DEVICE_KEYS.iter().position(|k| *k == key)
+}
+
+pub fn init(cx: &mut App) {
+    // Plugged in, removed, mounted or unmounted, also by other programs
+    daemon::on_event(cx, |event, cx| {
+        if event == AppEvent::DevicesChanged {
+            cx.update_state(|state, cx| state.refresh_devices(cx));
+        }
+    });
 }
 
 pub fn device_icon(kind: DeviceKind) -> &'static str {

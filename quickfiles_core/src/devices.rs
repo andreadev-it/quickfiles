@@ -113,6 +113,15 @@ pub fn list_devices() -> Vec<Device> {
     mounted.into_iter().chain(mountable).collect()
 }
 
+/// Calls `on_change`, on a thread of its own, each time the disks change:
+/// one is plugged in or removed, mounted or unmounted. Only on Linux for now.
+pub fn watch(on_change: impl Fn() + Send + 'static) {
+    #[cfg(target_os = "linux")]
+    udisks::watch(on_change);
+    #[cfg(not(target_os = "linux"))]
+    let _ = on_change;
+}
+
 /// Mounts the device and returns where.
 pub fn mount(id: &str) -> Result<PathBuf, DeviceError> {
     #[cfg(target_os = "linux")]
