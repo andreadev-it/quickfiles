@@ -9,7 +9,7 @@ resolver = "2"
 
 # The version of every crate: a release changes it only here
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 
 # Decoding an image without optimizations takes seconds instead of tens of milliseconds
 [profile.dev.package.image]
