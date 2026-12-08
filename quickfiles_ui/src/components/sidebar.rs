@@ -6,7 +6,7 @@ use gpui::{Action, App, Pixels, Point, SharedString, Context, Entity, EventEmitt
 use quickfiles_core::config::Config;
 use quickfiles_core::devices::Device;
 use crate::components::{devices_section, markers_section, show_context_menu};
-use crate::features::devices::navigate_to_device;
+use crate::features::devices::{eject_device, navigate_to_device};
 use crate::features::focus::FocusRight;
 use crate::features::markers::{open_marker, show_icon_picker};
 use crate::features::transfer::ItemsDropped;
@@ -26,6 +26,8 @@ actions!(sidebar, [
     MoveMarkerUp,
     /// Moves the marker under the cursor one place down
     MoveMarkerDown,
+    /// Ejects the disk under the cursor: unmounts it, and powers it off when it can be pulled out
+    EjectDevice,
 ]);
 
 counted_actions!(sidebar; SelectNext, SelectPrev);
@@ -237,6 +239,29 @@ impl Sidebar {
         show_context_menu(menu, &self.focus_handle, position, window, cx);
     }
 
+    /// Puts the cursor on the disk and opens its menu, when it has anything to do.
+    pub(crate) fn open_device_menu(&mut self, index: usize, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let entry = SidebarEntry::Device(index);
+        let entries = self.entries(cx);
+        if let Some(position) = entries.iter().position(|e| *e == entry) {
+            self.move_cursor(position, &entries, cx);
+        }
+        let Some(device) = self.devices.read(cx).get(index) else { return };
+        let menu: Vec<(SharedString, Box<dyn Action>)> = match device.mount_point {
+            // Like a click: mounts it and enters it
+            None => vec![("Mount".into(), Box::new(Open))],
+            Some(_) if device.ejectable => vec![("Eject".into(), Box::new(EjectDevice))],
+            Some(_) => return,
+        };
+        show_context_menu(menu, &self.focus_handle, position, window, cx);
+    }
+
+    fn eject_device(&mut self, _: &EjectDevice, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(SidebarEntry::Device(index)) = self.cursor_entry(cx) {
+            eject_device(index, cx);
+        }
+    }
+
     fn delete_marker(&mut self, _: &DeleteMarker, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(SidebarEntry::Marker(id)) = self.cursor_entry(cx) {
             self.markers.update(cx, |markers, cx| markers.remove(id, cx));
@@ -316,6 +341,7 @@ impl Render for Sidebar {
             .on_action(cx.listener(Self::change_marker_icon))
             .on_action(cx.listener(Self::move_marker_up))
             .on_action(cx.listener(Self::move_marker_down))
+            .on_action(cx.listener(Self::eject_device))
             .max_w(px(200.0))
             .flex_none()
             .min_h_0()

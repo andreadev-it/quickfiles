@@ -11,7 +11,8 @@ pub struct AppState {
     pub tabs: Vec<Entity<TabData>>,
     pub curtab: Entity<Uuid>,
     pub markers: Entity<Markers>,
-    /// The mounted disks, asked to the daemon at startup and each time the sidebar is shown
+    /// The disks, mounted or not, asked to the daemon at startup, each time
+    /// the sidebar is shown and after one is mounted or ejected
     pub devices: Entity<Vec<Device>>,
     pub sidebar_visible: Entity<bool>,
     pub relative_numbers: Entity<bool>,
@@ -102,6 +103,11 @@ impl AppState {
             let target_id = tab.read(cx).id();
             self.set_cur_tab(target_id, cx);
         }
+    }
+
+    /// Asks the daemon for the disks again.
+    pub fn refresh_devices(&self, cx: &mut App) {
+        refresh_devices(&self.devices, cx);
     }
 
     pub fn toggle_sidebar(&self, cx: &mut App) {

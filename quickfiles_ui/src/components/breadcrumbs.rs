@@ -108,7 +108,7 @@ pub fn breadcrumbs(id: impl Into<ElementId>, path: &Path, devices: &[Device]) ->
 fn path_to_crumbs(path: &Path, devices: &[Device]) -> Vec<CrumbEntry> {
     let device = device_containing(path, devices);
     let mut crumbs: Vec<CrumbEntry> = path.ancestors()
-        .take_while(|ancestor| device.is_none_or(|device| ancestor.starts_with(&device.mount_point)))
+        .take_while(|ancestor| device.is_none_or(|device| device.mount_point.as_deref().is_some_and(|mount_point| ancestor.starts_with(mount_point))))
         .enumerate()
         .map(|(index, ancestor)| crumb_entry(ancestor, index == 0, device))
         .collect();
@@ -120,7 +120,7 @@ fn path_to_crumbs(path: &Path, devices: &[Device]) -> Vec<CrumbEntry> {
 
 fn crumb_entry(path: &Path, active: bool, device: Option<&Device>) -> CrumbEntry {
     let (label, icon) = match device {
-        Some(device) if path == device.mount_point => (device.name.clone(), Some(device_icon(device.kind))),
+        Some(device) if device.mount_point.as_deref() == Some(path) => (device.name.clone(), Some(device_icon(device.kind))),
         _ if path.parent().is_none() => ("root".to_string(), Some(device_icon(DeviceKind::Root))),
         _ => (
             path.file_name()

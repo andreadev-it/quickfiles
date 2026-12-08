@@ -1,4 +1,4 @@
-.TH QUICKFILES 1 "2026-12-07" "quickfiles 0.3.0" "User Commands"
+.TH QUICKFILES 1 "2026-12-08" "quickfiles 0.3.0" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
@@ -402,7 +402,7 @@ A folder that already has a marker is left as it is.
 Goes to the marker's folder.
 .TP
 .BI \(aq " digit"
-Goes to the disk with that number
+Goes to the disk with that number, mounting it if needed
 .RB ( \(aq1
 the first, ...,
 .B \(aq0
@@ -421,7 +421,7 @@ downloads and the other user folders.
 .SH SIDEBAR
 The sidebar lists the markers, then the disks.
 Clicking one opens it; the right click opens a menu to change a marker's icon
-or delete the marker.
+or delete the marker, and to mount or eject a disk.
 A marker can be dragged to another place of the list.
 It can also take the focus, to go through them with a cursor:
 .TP 16
@@ -446,8 +446,15 @@ Deletes the marker.
 .B i
 Changes the marker's icon, chosen in a picker by its name.
 .TP
+.B e
+Ejects the disk.
+.TP
 .BR J ", " K
 Moves the marker one place down or up.
+.PP
+Disks connected but not mounted are shown in gray: opening one mounts it.
+Ejecting a disk makes it safe to remove.
+The system may ask for your password.
 .SH PICKERS
 Pickers are fuzzy search windows: typing a few letters of a name, even not
 consecutive, narrows the results.

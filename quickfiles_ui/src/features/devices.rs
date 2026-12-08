@@ -1,8 +1,10 @@
 use std::path::Path;
 use gpui::App;
-use quickfiles_core::devices::{Device, DeviceKind};
+use quickfiles_core::devices::{Device, DeviceError, DeviceKind};
+use crate::daemon;
 use crate::features::tabs::TabExtension;
-use crate::structs::StateExtension;
+use crate::features::toasts::ToastExtension;
+use crate::structs::{StateExtension, Toast};
 
 // As on the keyboard, "0" comes after "9"
 const DEVICE_KEYS: [char; 10] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
@@ -29,16 +31,74 @@ pub fn device_icon(kind: DeviceKind) -> &'static str {
 /// The innermost device holding `path`: a disk mounted inside the root wins over the root.
 pub fn device_containing<'a>(path: &Path, devices: &'a [Device]) -> Option<&'a Device> {
     devices.iter()
-        .filter(|device| path.starts_with(&device.mount_point))
-        .max_by_key(|device| device.mount_point.components().count())
+        .filter_map(|device| Some((device, device.mount_point.as_deref()?)))
+        .filter(|(_, mount_point)| path.starts_with(mount_point))
+        .max_by_key(|(_, mount_point)| mount_point.components().count())
+        .map(|(device, _)| device)
 }
 
+/// Opens the device in the current tab, mounting it first when it isn't.
 pub fn navigate_to_device(index: usize, cx: &mut App) {
-    let devices = cx.state().devices.read(cx);
-    let Some(path) = devices.get(index).map(|device| device.mount_point.clone()) else {
+    let Some(device) = cx.state().devices.read(cx).get(index).cloned() else {
         return;
     };
-    cx.get_cur_tab().update(cx, |tab, cx| tab.navigate_to_item(path, None, cx));
+    let tab = cx.get_cur_tab();
+    if let Some(path) = device.mount_point {
+        tab.update(cx, |tab, cx| tab.navigate_to_item(path, None, cx));
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let result = daemon::mount(device.id, cx).await;
+        cx.update(|cx| {
+            match result {
+                Ok(path) => tab.update(cx, |tab, cx| tab.navigate_to_item(path, None, cx)),
+                Err(e) => report(&format!("Could not mount {}", device.name), e, cx),
+            }
+            cx.update_state(|state, cx| state.refresh_devices(cx));
+        });
+    }).detach();
+}
+
+/// Ejects the device, and moves the tabs that were inside it to the home folder.
+pub fn eject_device(index: usize, cx: &mut App) {
+    let Some(device) = cx.state().devices.read(cx).get(index).cloned() else {
+        return;
+    };
+    let Some(mount_point) = device.mount_point.filter(|_| device.ejectable) else {
+        cx.toast(Toast::warning(format!("{} can't be ejected", device.name)));
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let result = daemon::eject(device.id, cx).await;
+        cx.update(|cx| {
+            match result {
+                Ok(()) => {
+                    leave_folder(&mount_point, cx);
+                    cx.toast(Toast::info(format!("{} was ejected", device.name)));
+                }
+                Err(e) => report(&format!("Could not eject {}", device.name), e, cx),
+            }
+            cx.update_state(|state, cx| state.refresh_devices(cx));
+        });
+    }).detach();
+}
+
+/// Moves the tabs inside `folder` to the home folder.
+fn leave_folder(folder: &Path, cx: &mut App) {
+    let home = std::env::home_dir().unwrap_or_else(|| cx.state().config.read(cx).start_folder());
+    let tabs = cx.state().tabs.clone();
+    for tab in tabs {
+        if tab.read(cx).path().starts_with(folder) {
+            tab.update(cx, |tab, cx| tab.navigate_to(home.clone(), cx));
+        }
+    }
+}
+
+/// Shows the error, unless the user closed the password dialog: they know.
+fn report(message: &str, error: DeviceError, cx: &mut App) {
+    if error != DeviceError::Cancelled {
+        cx.toast(Toast::error(message.to_string()).details(error.to_string()));
+    }
 }
 
 #[cfg(test)]
@@ -57,14 +117,17 @@ mod tests {
     #[test]
     fn the_innermost_device_holds_the_path() {
         let device = |mount_point: &str| Device {
+            id: mount_point.to_string(),
             name: mount_point.to_string(),
-            mount_point: mount_point.into(),
+            mount_point: Some(mount_point.into()),
             total: 0,
             available: 0,
             kind: DeviceKind::Unknown,
             filesystem: String::new(),
+            ejectable: false,
         };
-        let devices = [device("/"), device("/run/media/usb")];
+        let unmounted = Device { mount_point: None, ..device("/dev/sdc1") };
+        let devices = [device("/"), device("/run/media/usb"), unmounted];
         let name = |path: &str| device_containing(Path::new(path), &devices).map(|device| device.name.as_str());
         assert_eq!(name("/run/media/usb/photos"), Some("/run/media/usb"));
         assert_eq!(name("/run/media/usb2"), Some("/"));

@@ -76,3 +76,23 @@ pub mod native {
         Ok(PathBuf::from(std::ffi::OsString::from_wide(&units)))
     }
 }
+
+/// Like `native`, for a path that may be missing.
+pub mod native_option {
+    use std::path::{Path, PathBuf};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize)]
+    struct Borrowed<'a>(#[serde(with = "super::native")] &'a Path);
+
+    #[derive(Deserialize)]
+    struct Owned(#[serde(with = "super::native")] PathBuf);
+
+    pub fn serialize<S: Serializer>(path: &Option<PathBuf>, serializer: S) -> Result<S::Ok, S::Error> {
+        path.as_deref().map(Borrowed).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PathBuf>, D::Error> {
+        Ok(Option::<Owned>::deserialize(deserializer)?.map(|owned| owned.0))
+    }
+}
