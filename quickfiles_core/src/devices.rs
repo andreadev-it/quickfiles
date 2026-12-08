@@ -9,6 +9,10 @@ use thiserror::Error;
 
 #[cfg(target_os = "linux")]
 mod udisks;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 
 /// A disk the user browses: a drive like `C:\` on Windows, the system disk or
 /// a removable or network one on Linux and macOS.
@@ -63,8 +67,8 @@ pub enum DeviceError {
     Io(String),
 }
 
-/// The file systems meant for the user: the mounted ones, then, on Linux,
-/// the ones that can be mounted.
+/// The file systems meant for the user: the mounted ones, then, on Linux
+/// and macOS, the ones that can be mounted.
 pub fn list_devices() -> Vec<Device> {
     #[cfg(target_os = "linux")]
     let udisks = udisks::Snapshot::read()
@@ -101,7 +105,9 @@ pub fn list_devices() -> Vec<Device> {
 
     #[cfg(target_os = "linux")]
     let mountable = udisks.as_ref().map(mountable_devices).unwrap_or_default();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    let mountable = macos::mountable_devices();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let mountable = Vec::new();
 
     mounted.into_iter().chain(mountable).collect()
@@ -111,7 +117,9 @@ pub fn list_devices() -> Vec<Device> {
 pub fn mount(id: &str) -> Result<PathBuf, DeviceError> {
     #[cfg(target_os = "linux")]
     return udisks::mount(Path::new(id));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    return macos::mount(id);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = id;
         Err(DeviceError::NotSupported)
@@ -119,11 +127,17 @@ pub fn mount(id: &str) -> Result<PathBuf, DeviceError> {
 }
 
 /// Makes the device safe to pull out: on Linux it unmounts it, and powers
-/// off the drive when it can, like a USB stick.
+/// off the drive when it can, like a USB stick; on Windows it removes the
+/// device, as "Safely Remove Hardware" does; on macOS it ejects the disk,
+/// as the Finder does.
 pub fn eject(id: &str) -> Result<(), DeviceError> {
     #[cfg(target_os = "linux")]
     return udisks::eject(Path::new(id));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::eject(Path::new(id));
+    #[cfg(target_os = "macos")]
+    return macos::eject(Path::new(id));
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = id;
         Err(DeviceError::NotSupported)
@@ -149,7 +163,18 @@ fn can_eject(disk: &Disk, udisks: Option<&udisks::Snapshot>) -> bool {
     udisks.is_some_and(|udisks| udisks.block(Path::new(disk.name())).is_some())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn can_eject(disk: &Disk, _udisks: Option<&()>) -> bool {
+    windows::can_eject(disk.mount_point(), disk.is_removable())
+}
+
+/// Every volume the user sees, as in the Finder: the system's disk is left out before.
+#[cfg(target_os = "macos")]
+fn can_eject(_disk: &Disk, _udisks: Option<&()>) -> bool {
+    true
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn can_eject(_disk: &Disk, _udisks: Option<&()>) -> bool {
     false
 }
