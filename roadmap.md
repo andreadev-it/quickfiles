@@ -8,7 +8,6 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 - **Preview of text files and metadata**, next to the image preview that already exists, read in the background, with settings to choose what is previewed.
 - **Automatic refresh** of the folders shown when they change on disk, whether the change comes from quickfiles or from another program.
 - **Undo** of the file operations: rename, move, copy and delete.
-- **Mount and unmount notifications**, so that the disks in the sidebar follow the ones plugged in or removed while the app is open.
 - **Picker mode** (`--picker`): quickfiles as a file chooser, which prints the chosen paths and exits, for scripts and other programs. Files by default, folders only with `--directory`, several items with `--multiple`.
 
 ## Other improvements
