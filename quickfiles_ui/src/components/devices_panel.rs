@@ -1,4 +1,4 @@
-use gpui::{Context, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder};
+use gpui::{Context, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder};
 
 use quickfiles_core::devices::Device;
 use crate::structs::ThemeExtension;
@@ -16,6 +16,7 @@ pub fn devices_section(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<
     );
     let rows = sidebar.devices.read(cx).iter().enumerate().map(|(index, device)| {
         let entry = SidebarEntry::Device(index);
+        let mounted = device.mount_point.is_some();
         div()
             // Hover needs an id: GPUI keeps the hover state per element id
             .id(("device", index))
@@ -24,6 +25,11 @@ pub fn devices_section(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<
                 false => row.hover(|row| row.bg(theme.hover_background)),
             })
             .on_click(cx.listener(move |this, _, window, cx| this.open_entry(entry, window, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, evt: &MouseDownEvent, window, cx| {
+                this.open_device_menu(index, evt.position, window, cx);
+            }))
+            // Opening a disk not mounted mounts it
+            .when(!mounted, |row| row.text_color(theme.text_muted))
             .tooltip(device_tooltip(device.clone()))
             .flex()
             .flex_col()
@@ -49,7 +55,8 @@ pub fn devices_section(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<
                     )
                     .children(device_key(index).map(|key| KeyHint::new(key.to_string(), show_hints)))
             )
-            .child(ProgressBar::new(used_percent(device)))
+            // How full a disk not mounted is can't be known
+            .when(mounted, |row| row.child(ProgressBar::new(used_percent(device))))
     }).collect::<Vec<_>>();
 
     SidebarSection::new("devices", "Devices").children(rows)

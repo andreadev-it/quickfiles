@@ -4269,6 +4269,8 @@ dependencies = [
  "thiserror 2.0.21",
  "trash",
  "uzers",
+ "windows 0.62.2",
+ "zbus",
 ]
 
 [[package]]

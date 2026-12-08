@@ -5,18 +5,34 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sysinfo::{Disk, DiskKind, Disks};
+use thiserror::Error;
+
+#[cfg(target_os = "linux")]
+mod udisks;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 
 /// A disk the user browses: a drive like `C:\` on Windows, the system disk or
 /// a removable or network one on Linux and macOS.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
+    /// What the daemon finds the device by, to mount or eject it: on Linux
+    /// its device file, like `/dev/sdb1`
+    pub id: String,
     pub name: String,
-    #[serde(with = "crate::paths::native")]
-    pub mount_point: PathBuf,
+    /// `None` while the device is not mounted
+    #[serde(with = "crate::paths::native_option")]
+    pub mount_point: Option<PathBuf>,
+    /// For a device not mounted, the size of its partition
     pub total: u64,
+    /// Unknown, so 0, for a device not mounted
     pub available: u64,
     pub kind: DeviceKind,
-    pub filesystem: String
+    pub filesystem: String,
+    /// Whether quickfiles can eject it: never the system's disk
+    pub ejectable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,11 +44,42 @@ pub enum DeviceKind {
     Unknown,
 }
 
-/// The mounted file systems meant for the user.
+/// Where a device was mounted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MountPoint(#[serde(with = "crate::paths::native")] pub PathBuf);
+
+/// Why mounting or ejecting a device failed.
+#[derive(Debug, Error, PartialEq, Serialize, Deserialize)]
+pub enum DeviceError {
+    #[error("The device is not connected anymore")]
+    NotFound,
+    #[error("Not authorized")]
+    NotAuthorized,
+    /// The user closed the dialog asking for the password
+    #[error("Cancelled")]
+    Cancelled,
+    #[error("The device is in use")]
+    Busy,
+    #[error("Not supported for this device")]
+    NotSupported,
+    /// Any other error, as its message
+    #[error("{0}")]
+    Io(String),
+}
+
+/// The file systems meant for the user: the mounted ones, then, on Linux
+/// and macOS, the ones that can be mounted.
 pub fn list_devices() -> Vec<Device> {
+    #[cfg(target_os = "linux")]
+    let udisks = udisks::Snapshot::read()
+        .inspect_err(|e| log::warn!("Listing the devices without UDisks: {e}"))
+        .ok();
+    #[cfg(not(target_os = "linux"))]
+    let udisks = None::<()>;
+
     let home = home_dir();
     let mut seen = HashSet::new();
-    Disks::new_with_refreshed_list()
+    let mounted = Disks::new_with_refreshed_list()
         .list()
         .iter()
         // sysinfo lists every mount, also the ones internal to the system
@@ -41,13 +88,134 @@ pub fn list_devices() -> Vec<Device> {
         .filter(|disk| seen.insert(device_id(disk).to_os_string()))
         .map(|disk| {
             let kind = device_kind(disk);
+            // The system's disk keeps its own name, not the label of its partition
+            let label = (kind != DeviceKind::Root).then(|| device_label(disk, udisks.as_ref())).flatten();
             Device {
-                name: device_name(disk, &kind),
-                mount_point: disk.mount_point().to_path_buf(),
+                id: device_id(disk).to_string_lossy().to_string(),
+                name: label.unwrap_or_else(|| device_name(disk, &kind)),
+                mount_point: Some(disk.mount_point().to_path_buf()),
                 total: disk.total_space(),
                 available: disk.available_space(),
                 filesystem: disk.file_system().to_string_lossy().to_string(),
-                kind
+                ejectable: kind != DeviceKind::Root && can_eject(disk, udisks.as_ref()),
+                kind,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    #[cfg(target_os = "linux")]
+    let mountable = udisks.as_ref().map(mountable_devices).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let mountable = macos::mountable_devices();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let mountable = Vec::new();
+
+    mounted.into_iter().chain(mountable).collect()
+}
+
+/// Calls `on_change`, on a thread of its own, each time the disks change:
+/// one is plugged in or removed, mounted or unmounted. Only on Linux for now.
+pub fn watch(on_change: impl Fn() + Send + 'static) {
+    #[cfg(target_os = "linux")]
+    udisks::watch(on_change);
+    #[cfg(not(target_os = "linux"))]
+    let _ = on_change;
+}
+
+/// Mounts the device and returns where.
+pub fn mount(id: &str) -> Result<PathBuf, DeviceError> {
+    #[cfg(target_os = "linux")]
+    return udisks::mount(Path::new(id));
+    #[cfg(target_os = "macos")]
+    return macos::mount(id);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = id;
+        Err(DeviceError::NotSupported)
+    }
+}
+
+/// Makes the device safe to pull out: on Linux it unmounts it, and powers
+/// off the drive when it can, like a USB stick; on Windows it removes the
+/// device, as "Safely Remove Hardware" does; on macOS it ejects the disk,
+/// as the Finder does.
+pub fn eject(id: &str) -> Result<(), DeviceError> {
+    #[cfg(target_os = "linux")]
+    return udisks::eject(Path::new(id));
+    #[cfg(windows)]
+    return windows::eject(Path::new(id));
+    #[cfg(target_os = "macos")]
+    return macos::eject(Path::new(id));
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = id;
+        Err(DeviceError::NotSupported)
+    }
+}
+
+/// The label UDisks knows, which sysinfo doesn't give on Linux.
+#[cfg(target_os = "linux")]
+fn device_label(disk: &Disk, udisks: Option<&udisks::Snapshot>) -> Option<String> {
+    udisks?.block(Path::new(disk.name()))
+        .map(|block| block.label.clone())
+        .filter(|label| !label.is_empty())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn device_label(_disk: &Disk, _udisks: Option<&()>) -> Option<String> {
+    None
+}
+
+/// Only what UDisks knows: not a network share, for example.
+#[cfg(target_os = "linux")]
+fn can_eject(disk: &Disk, udisks: Option<&udisks::Snapshot>) -> bool {
+    udisks.is_some_and(|udisks| udisks.block(Path::new(disk.name())).is_some())
+}
+
+#[cfg(windows)]
+fn can_eject(disk: &Disk, _udisks: Option<&()>) -> bool {
+    windows::can_eject(disk.mount_point(), disk.is_removable())
+}
+
+/// Every volume the user sees, as in the Finder: the system's disk is left out before.
+#[cfg(target_os = "macos")]
+fn can_eject(_disk: &Disk, _udisks: Option<&()>) -> bool {
+    true
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn can_eject(_disk: &Disk, _udisks: Option<&()>) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn mountable_devices(udisks: &udisks::Snapshot) -> Vec<Device> {
+    const DISC_FILE_SYSTEMS: [&str; 2] = ["iso9660", "udf"];
+
+    udisks.mountable()
+        .map(|block| {
+            let drive = udisks.drive(block);
+            let kind = if drive.is_some_and(|drive| drive.optical) || DISC_FILE_SYSTEMS.contains(&block.file_system.as_str()) {
+                DeviceKind::Disc
+            } else if drive.is_some_and(|drive| drive.removable) {
+                DeviceKind::Usb
+            } else {
+                DeviceKind::HardDrive
+            };
+            // Like other file managers: the size tells apart the partitions without a label
+            let name = match block.label.as_str() {
+                "" => format!("{} volume", crate::files::format_size(block.size)),
+                label => label.to_string(),
+            };
+            Device {
+                id: block.device.to_string_lossy().to_string(),
+                name,
+                mount_point: None,
+                total: block.size,
+                available: 0,
+                kind,
+                filesystem: block.file_system.clone(),
+                ejectable: false,
             }
         })
         .collect()

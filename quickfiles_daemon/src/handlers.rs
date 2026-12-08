@@ -1,9 +1,11 @@
 //! One module per request the daemon answers.
 
+mod eject;
 mod file_ops;
 mod inspect_item;
 mod list_devices;
 mod list_dir;
+mod mount;
 mod thumbnail;
 mod walk;
 
@@ -19,6 +21,8 @@ pub(crate) fn handle(request: Request, storage: &(impl Storage + Sync), jobs: &J
     let response = match request {
         Request::ListDir { id, path } => list_dir::list_dir(id, &path, storage),
         Request::ListDevices { id } => list_devices::list_devices(id),
+        Request::Mount { id, device } => mount::mount(id, &device),
+        Request::Eject { id, device } => eject::eject(id, &device),
         Request::InspectItem { id, path } => inspect_item::inspect_item(id, &path, storage),
         Request::Thumbnail { id, path } => thumbnail::thumbnail(id, &path, storage),
         Request::Walk { id, root, options } => return walk::walk(id, &root, &options, storage, respond),

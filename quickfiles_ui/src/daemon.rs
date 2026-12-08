@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use gpui::{App, AppContext, AsyncApp, Entity, Global};
 use interprocess::local_socket::{RecvHalf, SendHalf, Stream, prelude::*};
-use quickfiles_core::devices::Device;
+use quickfiles_core::devices::{Device, DeviceError, MountPoint};
 use quickfiles_core::paths;
 use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
@@ -131,11 +131,30 @@ impl WalkStream {
     }
 }
 
-/// The mounted disks; without the daemon, none.
+/// The disks, mounted or not; without the daemon, none.
 pub async fn list_devices(cx: &AsyncApp) -> Vec<Device> {
     match request(|id| Request::ListDevices { id }, cx).await {
         Ok(Response::ListDevices { devices, .. }) => devices,
         _ => Vec::new(),
+    }
+}
+
+/// Mounts the device with this `Device::id`, and returns where. It can wait
+/// for the user to type a password in the system's dialog.
+pub async fn mount(device: String, cx: &AsyncApp) -> Result<PathBuf, DeviceError> {
+    match request(|id| Request::Mount { id, device }, cx).await {
+        Ok(Response::Mount { result, .. }) => result.map(|MountPoint(path)| path),
+        Ok(_) => Err(DeviceError::Io(WRONG_RESPONSE.to_string())),
+        Err(e) => Err(DeviceError::Io(e.to_string())),
+    }
+}
+
+/// Ejects the device with this `Device::id`.
+pub async fn eject(device: String, cx: &AsyncApp) -> Result<(), DeviceError> {
+    match request(|id| Request::Eject { id, device }, cx).await {
+        Ok(Response::Eject { result, .. }) => result,
+        Ok(_) => Err(DeviceError::Io(WRONG_RESPONSE.to_string())),
+        Err(e) => Err(DeviceError::Io(e.to_string())),
     }
 }
 

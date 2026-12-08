@@ -5,7 +5,7 @@ use crate::components::{tooltip_box, unless_modal};
 use crate::features::files::format_size;
 use crate::structs::ThemeExtension;
 
-/// The full name of an item, with its size and dates.
+/// How full a disk is and its file system, or, while not mounted, its size.
 pub struct DeviceTooltip {
     entry: Device,
 }
@@ -13,27 +13,25 @@ pub struct DeviceTooltip {
 impl Render for DeviceTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let available_size = match self.entry.total {
+        let size = |bytes: u64| match self.entry.total {
             0 => "unknown".to_string(),
-            _ => format_size(self.entry.available)
+            _ => format_size(bytes),
         };
-        let total_size = match self.entry.total {
-            0 => "unknown".to_string(),
-            _ => format_size(self.entry.total)
+        let summary = match self.entry.mount_point {
+            Some(_) => vec![
+                ("Total", size(self.entry.total)),
+                ("Available", size(self.entry.available)),
+                ("Occupied", size(self.entry.total.saturating_sub(self.entry.available))),
+                ("Filesystem", self.entry.filesystem.clone()),
+            ],
+            // Its free space is known only once mounted
+            None => vec![
+                ("Status", "Not mounted".to_string()),
+                ("Size", size(self.entry.total)),
+                ("Filesystem", self.entry.filesystem.clone()),
+            ],
         };
-        let occupied_size = match self.entry.total {
-            0 => "unknown".to_string(),
-            _ => format_size(self.entry.total.saturating_sub(self.entry.available))
-        };
-        
-        let summary = [
-            ("Total", total_size),
-            ("Available", available_size),
-            ("Occupied", occupied_size),
-            ("Filesystem", self.entry.filesystem.clone())
-        ];
-        
-        // The size of a folder is not the size of its content
+
         let details = summary.into_iter()
             .map(|(label, value)| div()
                 .flex()

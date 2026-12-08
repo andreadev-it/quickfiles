@@ -86,6 +86,7 @@
         "enter": "sidebar::Open",
         "delete": "sidebar::DeleteMarker",
         "i": "sidebar::ChangeMarkerIcon",
+        "e": "sidebar::EjectDevice",
         "J": "sidebar::MoveMarkerDown",
         "K": "sidebar::MoveMarkerUp"
     }

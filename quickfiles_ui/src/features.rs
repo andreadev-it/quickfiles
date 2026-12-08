@@ -20,6 +20,7 @@ pub mod operations;
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);
     markers::init(cx);
+    devices::init(cx);
     relative_numbers::init(cx);
     hidden_files::init(cx);
     columns::init(cx);

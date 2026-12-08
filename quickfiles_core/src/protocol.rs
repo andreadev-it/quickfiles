@@ -7,7 +7,7 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Name, NameT
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
-use crate::devices::Device;
+use crate::devices::{Device, DeviceError, MountPoint};
 use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
 
 /// Far above any real message: it only stops a corrupted length from
@@ -38,6 +38,17 @@ pub enum Request {
     },
     ListDevices {
         id: RequestId,
+    },
+    /// Mounts the device with this `Device::id`. It can wait for the user
+    /// to type a password in the system's dialog
+    Mount {
+        id: RequestId,
+        device: String,
+    },
+    /// Ejects the device with this `Device::id` (see `devices::eject`)
+    Eject {
+        id: RequestId,
+        device: String,
     },
     /// Moves, copies or deletes items, one after the other, answered with a
     /// `Response::FileOps` for each until one is `done`. The daemon does them
@@ -74,14 +85,17 @@ pub enum Request {
     },
 }
 
-/// Something a client changed that the other clients should know about, like
-/// one of the UI's own files: the daemon only passes it on.
+/// Something that changed that the clients should know about: one of the
+/// UI's own files, changed by a client, which the daemon only passes on, or
+/// the disks, which the daemon tells about itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppEvent {
     /// The markers file was saved
     MarkersChanged,
     /// The configuration file and the keymap were read again, and the other windows should read them too
     ConfigReloaded,
+    /// A disk was plugged in or removed, mounted or unmounted
+    DevicesChanged,
 }
 
 impl Request {
@@ -90,7 +104,7 @@ impl Request {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
-            | Self::Cancel { id } => Some(*id),
+            | Self::Mount { id, .. } | Self::Eject { id, .. } | Self::Cancel { id } => Some(*id),
             Self::Broadcast { .. } => None,
         }
     }
@@ -98,7 +112,7 @@ impl Request {
     /// Whether answering may take long, like reading a whole tree of folders:
     /// the daemon answers it apart, so the requests after it don't wait.
     pub fn is_slow(&self) -> bool {
-        matches!(self, Self::Walk { .. } | Self::FileOps { .. })
+        matches!(self, Self::Walk { .. } | Self::FileOps { .. } | Self::Mount { .. } | Self::Eject { .. })
     }
 }
 
@@ -159,7 +173,8 @@ impl Response {
     pub fn id(&self) -> Option<RequestId> {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOps { id, .. }
-            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. } => Some(*id),
+            | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
+            | Self::Mount { id, .. } | Self::Eject { id, .. } => Some(*id),
             Self::Jobs { .. } | Self::Event { .. } => None,
         }
     }
@@ -185,6 +200,14 @@ pub enum Response {
     ListDevices {
         id: RequestId,
         devices: Vec<Device>,
+    },
+    Mount {
+        id: RequestId,
+        result: Result<MountPoint, DeviceError>,
+    },
+    Eject {
+        id: RequestId,
+        result: Result<(), DeviceError>,
     },
     /// The result of one of the changes of a `Request::FileOps`, in their
     /// order; `done` on the last one

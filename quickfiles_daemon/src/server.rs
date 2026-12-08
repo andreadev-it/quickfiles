@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, RecvHalf, SendHalf, Stream, prelude::*};
-use quickfiles_core::protocol::{ProtocolError, Request, RequestId, Response, receive, send, socket_name};
+use quickfiles_core::devices;
+use quickfiles_core::protocol::{AppEvent, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
 use crate::handlers;
 use crate::jobs::Jobs;
@@ -25,10 +26,11 @@ const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 /// connected and no request still being answered, like file operations left by a client that
 /// closed. Returns at once when a daemon of the same version is already running.
 pub fn run() -> io::Result<()> {
-    serve(socket_name()?, IDLE_TIMEOUT)
+    serve(socket_name()?, IDLE_TIMEOUT, true)
 }
 
-fn serve(name: Name<'static>, idle_timeout: Duration) -> io::Result<()> {
+/// Tells every client when the disks change, if `watch_devices`.
+fn serve(name: Name<'static>, idle_timeout: Duration, watch_devices: bool) -> io::Result<()> {
     let listener = match ListenerOptions::new().name(name.clone()).create_sync() {
         Err(e) if e.kind() == ErrorKind::AddrInUse => {
             if Stream::connect(name.clone()).is_ok() {
@@ -48,6 +50,10 @@ fn serve(name: Name<'static>, idle_timeout: Duration) -> io::Result<()> {
         let shared = shared.clone();
         thread::spawn(move || broadcast_jobs(&shared))
     };
+    if watch_devices {
+        let shared = shared.clone();
+        devices::watch(move || shared.broadcast_to_all(&Response::Event { event: AppEvent::DevicesChanged }));
+    }
     let mut idle_since = Some(Instant::now());
     loop {
         match listener.accept() {
@@ -106,6 +112,12 @@ impl Shared {
         lock(&self.clients).remove(&id);
     }
 
+    fn broadcast_to_all(&self, response: &Response) {
+        for writer in lock(&self.clients).values() {
+            notify(writer, response);
+        }
+    }
+
     /// Sends `response` to every client but `sender`.
     fn broadcast(&self, sender: u64, response: &Response) {
         for (_, writer) in lock(&self.clients).iter().filter(|(id, _)| **id != sender) {
@@ -127,10 +139,7 @@ fn broadcast_jobs(shared: &Shared) {
     let (mut seen, _) = shared.jobs.snapshot();
     while let Some((version, jobs)) = shared.jobs.wait_for_change(seen) {
         seen = version;
-        let response = Response::Jobs { jobs };
-        for writer in lock(&shared.clients).values() {
-            notify(writer, &response);
-        }
+        shared.broadcast_to_all(&Response::Jobs { jobs });
         shared.jobs.wait_for_start_or_end(seen, BROADCAST_INTERVAL);
     }
 }
@@ -253,7 +262,7 @@ mod tests {
         let name = test_name("list-dir");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(300)))
+            thread::spawn(move || serve(name, Duration::from_millis(300), false))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-{}", std::process::id()));
@@ -296,7 +305,7 @@ mod tests {
         let name = test_name("file-ops");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(500)))
+            thread::spawn(move || serve(name, Duration::from_millis(500), false))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-ops-{}", std::process::id()));
@@ -329,7 +338,7 @@ mod tests {
         let name = test_name("jobs");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(500)))
+            thread::spawn(move || serve(name, Duration::from_millis(500), false))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-jobs-{}", std::process::id()));
@@ -378,7 +387,7 @@ mod tests {
         let name = test_name("events");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(300)))
+            thread::spawn(move || serve(name, Duration::from_millis(300), false))
         };
 
         let sending = connect(&name);

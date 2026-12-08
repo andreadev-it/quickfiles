@@ -177,6 +177,24 @@ pub enum ThumbnailError {
     InvalidImage(String),
 }
 
+/// A size in bytes for people: "512 B", "1.5 KB", "3.2 GB", in powers of 1024.
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = UNITS[0];
+    for next in &UNITS[1..] {
+        if value < 1024.0 {
+            break;
+        }
+        value /= 1024.0;
+        unit = next;
+    }
+    format!("{value:.1} {unit}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +211,12 @@ mod tests {
         };
         let bytes = postcard::to_stdvec(&item).unwrap();
         assert_eq!(postcard::from_bytes::<QuickItem>(&bytes).unwrap(), item);
+    }
+
+    #[test]
+    fn sizes_use_the_largest_fitting_unit() {
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(1536), "1.5 KB");
+        assert_eq!(format_size(3 * 1024 * 1024 * 1024), "3.0 GB");
     }
 }
