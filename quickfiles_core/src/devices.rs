@@ -44,6 +44,7 @@ pub enum DeviceKind {
     HardDrive,
     Disc,
     Usb,
+    GoogleDrive,
     Unknown,
 }
 
@@ -263,6 +264,7 @@ fn device_kind(disk: &Disk) -> DeviceKind {
     const DISC_FILE_SYSTEMS: [&str; 3] = ["iso9660", "udf", "cdfs"];
 
     let file_system = disk.file_system().to_string_lossy().to_lowercase();
+    let name = disk.name().to_string_lossy().to_string();
     if is_root(disk.mount_point()) {
         DeviceKind::Root
     } else if DISC_FILE_SYSTEMS.contains(&file_system.as_str()) {
@@ -271,6 +273,8 @@ fn device_kind(disk: &Disk) -> DeviceKind {
         DeviceKind::Usb
     } else if matches!(disk.kind(), DiskKind::HDD | DiskKind::SSD) {
         DeviceKind::HardDrive
+    } else if name.contains("@gmail.com"){
+        DeviceKind::GoogleDrive
     } else {
         DeviceKind::Unknown
     }
@@ -298,6 +302,7 @@ fn device_name(disk: &Disk, kind: &DeviceKind) -> String {
             DeviceKind::Disc => "Disk drive".to_string(),
             DeviceKind::Usb => "Removable drive".to_string(),
             DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+            DeviceKind::GoogleDrive => "Google Drive".to_string(),
             DeviceKind::Unknown => "Unknown drive".to_string(),
         }
     };
@@ -322,6 +327,7 @@ fn device_name(_: &Disk, kind: &DeviceKind) -> String {
         DeviceKind::Disc => "Disk drive".to_string(),
         DeviceKind::Usb => "Removable drive".to_string(),
         DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+        DeviceKind::GoogleDrive => "Google Drive".to_string(),
         DeviceKind::Unknown => "Unknown drive".to_string(),
     }
 }
