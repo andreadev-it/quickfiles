@@ -34,7 +34,7 @@ pub fn device_icon(kind: DeviceKind) -> &'static str {
         DeviceKind::HardDrive => "hard-drives",
         DeviceKind::Disc => "disc",
         DeviceKind::Usb => "usb",
-        DeviceKind::GoogleDrive => "google-drive-logo",
+        DeviceKind::Cloud => "cloud",
         DeviceKind::Unknown => "question-mark-boxed",
     }
 }
