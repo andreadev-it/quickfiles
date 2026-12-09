@@ -44,6 +44,9 @@ pub enum DeviceKind {
     HardDrive,
     Disc,
     Usb,
+    /// A drive of a cloud storage service, like Google Drive, which puts the
+    /// account's email in the drive's label
+    Cloud,
     Unknown,
 }
 
@@ -265,6 +268,8 @@ fn device_kind(disk: &Disk) -> DeviceKind {
     let file_system = disk.file_system().to_string_lossy().to_lowercase();
     if is_root(disk.mount_point()) {
         DeviceKind::Root
+    } else if has_email(&disk.name().to_string_lossy()) {
+        DeviceKind::Cloud
     } else if DISC_FILE_SYSTEMS.contains(&file_system.as_str()) {
         DeviceKind::Disc
     } else if disk.is_removable() {
@@ -274,6 +279,16 @@ fn device_kind(disk: &Disk) -> DeviceKind {
     } else {
         DeviceKind::Unknown
     }
+}
+
+/// Whether a word of the label looks like an email, as in Google Drive's
+/// "name@gmail.com - Google Drive".
+fn has_email(label: &str) -> bool {
+    label.split_whitespace().any(|word| {
+        word.split_once('@').is_some_and(|(user, domain)| {
+            !user.is_empty() && domain.contains('.') && domain.split('.').all(|part| !part.is_empty())
+        })
+    })
 }
 
 /// What tells two mounts of the same device apart from two devices.
@@ -298,6 +313,7 @@ fn device_name(disk: &Disk, kind: &DeviceKind) -> String {
             DeviceKind::Disc => "Disk drive".to_string(),
             DeviceKind::Usb => "Removable drive".to_string(),
             DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+            DeviceKind::Cloud => "Cloud drive".to_string(),
             DeviceKind::Unknown => "Unknown drive".to_string(),
         }
     };
@@ -322,6 +338,7 @@ fn device_name(_: &Disk, kind: &DeviceKind) -> String {
         DeviceKind::Disc => "Disk drive".to_string(),
         DeviceKind::Usb => "Removable drive".to_string(),
         DeviceKind::HardDrive => "Hard Drive/SSD".to_string(),
+        DeviceKind::Cloud => "Cloud drive".to_string(),
         DeviceKind::Unknown => "Unknown drive".to_string(),
     }
 }
@@ -383,6 +400,16 @@ mod tests {
         told_after_settling(&receiver, &|| told.set(told.get() + 1));
         // With the sender gone, not even Windows' second call comes
         assert_eq!(told.get(), 1);
+    }
+
+    #[test]
+    fn a_label_with_an_email_is_a_cloud_drive() {
+        assert!(has_email("name@gmail.com - Go..."));
+        assert!(has_email("first.last@company.co.uk -..."));
+        assert!(!has_email("Data"));
+        assert!(!has_email("@home"));
+        assert!(!has_email("me@localhost"));
+        assert!(!has_email("name@gmail."));
     }
 
     fn shown(mount_point: &str, file_system: &str, home: &str) -> bool {
