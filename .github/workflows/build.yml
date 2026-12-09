@@ -90,8 +90,11 @@ jobs:
         shell: pwsh
         run: |
           $asset = "quickfiles-${{ matrix.platform }}.zip"
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path target/release/quickfiles.exe -DestinationPath "dist/$asset"
+          New-Item -ItemType Directory -Force dist, package | Out-Null
+          # quickfiles.exe opens without a console; quickfiles.com is the one terminals run
+          Copy-Item target/release/quickfiles.exe package/quickfiles.exe
+          Copy-Item target/release/quickfiles_launcher.exe package/quickfiles.com
+          Compress-Archive -Path package/* -DestinationPath "dist/$asset"
           # Same format as sha256sum, so `sha256sum --check` works on it too
           $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "dist/$asset.sha256" -Value "$hash  $asset" -NoNewline -Encoding ascii

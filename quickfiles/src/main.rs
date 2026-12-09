@@ -1,3 +1,9 @@
+// On Windows the window opens without a console; quickfiles.com (src/bin/quickfiles_launcher.rs)
+// is the one a terminal runs, and console::attach gives this exe that terminal
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod console;
+
 use std::path::{self, PathBuf};
 use clap::{Parser, Subcommand, ValueEnum};
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size, Focusable};
@@ -57,6 +63,10 @@ fn print_default(file: DefaultFile) {
 }
 
 fn main() {
+    // The daemon writes to its log file, and stays out of the terminal's Ctrl+C
+    if !std::env::args_os().any(|arg| arg == "--daemon") {
+        console::attach();
+    }
     quickfiles_core::logging::init();
     let args = Args::parse();
 
