@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, RecvHalf, SendHalf, Stream, prelude::*};
-use quickfiles_core::devices;
+use quickfiles_core::{devices, paths};
 use quickfiles_core::protocol::{AppEvent, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
 use crate::handlers;
@@ -17,6 +17,9 @@ const IDLE_TIMEOUT: Duration = if cfg!(debug_assertions) {
 } else {
     Duration::from_secs(60)
 };
+/// A clean daemon serves only the window that started it: it waits this long for it to
+/// connect, and stops this long after it closes, once its operations are done
+const CLEAN_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 const ACCEPT_INTERVAL: Duration = Duration::from_millis(200);
 /// Many small files change the jobs very often: the clients hear of their progress at most
 /// this often, and of a job starting or ending at once
@@ -25,8 +28,14 @@ const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 /// Answers the clients until it has been idle for a while (a minute in release): no client
 /// connected and no request still being answered, like file operations left by a client that
 /// closed. Returns at once when a daemon of the same version is already running.
+/// In clean mode it removes the clean folder when it stops.
 pub fn run() -> io::Result<()> {
-    serve(socket_name()?, IDLE_TIMEOUT, true)
+    if paths::clean_root().is_none() {
+        return serve(socket_name()?, IDLE_TIMEOUT, true);
+    }
+    let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true);
+    paths::remove_clean_root();
+    result
 }
 
 /// Tells every client when the disks change, if `watch_devices`.
