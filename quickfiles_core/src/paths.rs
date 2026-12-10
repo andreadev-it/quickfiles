@@ -35,13 +35,19 @@ pub fn remove_clean_root() {
     }
 }
 
+/// One of the user's folders: `clean_name` inside the folder of clean mode,
+/// or else the system's one that `system` picks.
+fn user_dir(clean_name: &str, system: impl FnOnce(&ProjectDirs) -> &Path) -> Option<PathBuf> {
+    match clean_root() {
+        Some(root) => Some(root.join(clean_name)),
+        None => ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| system(&dirs).to_path_buf()),
+    }
+}
+
 /// Folder of the user's configuration files (config, keymap), as typical
 /// for the operating system. `None` when the system doesn't provide one.
 pub fn config_dir() -> Option<PathBuf> {
-    if let Some(root) = clean_root() {
-        return Some(root.join("config"));
-    }
-    ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| dirs.config_dir().to_path_buf())
+    user_dir("config", ProjectDirs::config_dir)
 }
 
 /// Folder of the color themes, one JSON file each, inside the configuration folder.
@@ -59,21 +65,14 @@ pub fn icons_dir() -> Option<PathBuf> {
 /// for the operating system: on Linux `~/.local/share/quickfiles`.
 /// `None` when the system doesn't provide one.
 pub fn data_dir() -> Option<PathBuf> {
-    if let Some(root) = clean_root() {
-        return Some(root.join("data"));
-    }
-    ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| dirs.data_dir().to_path_buf())
+    user_dir("data", ProjectDirs::data_dir)
 }
 
 /// Folder of what the application leaves behind but doesn't need (logs):
 /// on Linux `~/.local/state/quickfiles`, elsewhere the local data folder.
 /// `None` when the system doesn't provide one.
 pub fn state_dir() -> Option<PathBuf> {
-    if let Some(root) = clean_root() {
-        return Some(root.join("state"));
-    }
-    ProjectDirs::from("it", "andreadev", "quickfiles")
-        .map(|dirs| dirs.state_dir().unwrap_or(dirs.data_local_dir()).to_path_buf())
+    user_dir("state", |dirs| dirs.state_dir().unwrap_or(dirs.data_local_dir()))
 }
 
 /// Replaces a leading "~" with the home folder.
