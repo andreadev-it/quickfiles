@@ -30,12 +30,12 @@ const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 /// closed. Returns at once when a daemon of the same version is already running.
 /// In clean mode it removes the clean folder when it stops.
 pub fn run() -> io::Result<()> {
-    if paths::clean_root().is_none() {
-        return serve(socket_name()?, IDLE_TIMEOUT, true);
+    if paths::clean_root().is_some() {
+        let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true);
+        paths::remove_clean_root();
+        return result;
     }
-    let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true);
-    paths::remove_clean_root();
-    result
+    serve(socket_name()?, IDLE_TIMEOUT, true)
 }
 
 /// Tells every client when the disks change, if `watch_devices`.

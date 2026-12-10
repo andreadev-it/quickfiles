@@ -319,7 +319,7 @@ fn daemon_log() -> Stdio {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         })
-        .and_then(|()| create_log(&path));
+        .and_then(|()| File::create(&path));
     match file {
         Ok(file) => file.into(),
         Err(e) => {
@@ -327,22 +327,6 @@ fn daemon_log() -> Stdio {
             Stdio::null()
         }
     }
-}
-
-/// Creates the log file. On Windows an open file can't be removed unless it
-/// allows it: the folder of clean mode is removed while the daemon still runs.
-fn create_log(path: &std::path::Path) -> io::Result<File> {
-    let mut options = File::options();
-    options.write(true).create(true).truncate(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_SHARE_READ: u32 = 0x1;
-        const FILE_SHARE_WRITE: u32 = 0x2;
-        const FILE_SHARE_DELETE: u32 = 0x4;
-        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
-    }
-    options.open(path)
 }
 
 /// Reads the responses on a thread and hands them to the app's thread.
