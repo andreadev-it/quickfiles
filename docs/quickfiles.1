@@ -1,8 +1,9 @@
-.TH QUICKFILES 1 "2026-12-09" "quickfiles 0.4.1" "User Commands"
+.TH QUICKFILES 1 "2026-12-11" "quickfiles 0.4.1" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
 .SY quickfiles
+.RB [ \-\-clean ]
 .RI [ folder ]
 .YS
 .SY quickfiles
@@ -46,6 +47,12 @@ A leading
 .B \(ti
 is expanded to the home folder, also when the shell leaves it in quotes.
 A path that is not a folder is ignored, with a warning in the log.
+.TP
+.B \-\-clean
+Starts as if just installed: the user's configuration, key bindings, themes,
+icons and markers are not read, and are left untouched.
+What is changed during the session, like a new marker, is discarded on quit.
+Useful to tell whether a problem comes from one's own settings.
 .TP
 .BR \-h ", " \-\-help
 Prints the help and exits.

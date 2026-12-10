@@ -15,7 +15,7 @@ use quickfiles_ui::features::tabs::TabExtension;
 use quickfiles_ui::structs::{AppState, Theme, Toast};
 use quickfiles_ui::features::toasts::ToastExtension;
 use quickfiles_core::config::Config;
-use quickfiles_core::paths::expand_home;
+use quickfiles_core::paths::{self, expand_home};
 use gpui_platform::current_platform;
 
 /// A keyboard-driven file manager.
@@ -24,9 +24,15 @@ use gpui_platform::current_platform;
 struct Args {
     /// Specific folder to open
     path: Option<PathBuf>,
+    /// Starts with the default settings, ignoring the user's ones; changes are discarded on quit
+    #[arg(long)]
+    clean: bool,
     /// Runs the daemon instead of the UI; the UI starts it when needed
     #[arg(long, hide = true)]
     daemon: bool,
+    /// The folder of clean mode, given by a clean UI to the daemon it starts
+    #[arg(long, hide = true, requires = "daemon")]
+    clean_root: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -72,6 +78,9 @@ fn main() {
 
     // This starts the daemon section of the executable
     if args.daemon {
+        if let Some(root) = args.clean_root {
+            paths::use_clean_root(root);
+        }
         if let Err(e) = quickfiles_daemon::run() {
             log::error!("The daemon stopped: {e}");
             std::process::exit(1);
@@ -85,6 +94,10 @@ fn main() {
     }
     
     // This continue to the ui section
+    // Before anything reads the user's folders
+    if args.clean {
+        paths::use_clean_root(paths::new_clean_root());
+    }
     let folder = args.path.as_deref().and_then(command_line_folder);
 
     Application::with_platform(current_platform(false))
@@ -112,6 +125,7 @@ fn main() {
             // so a shell can follow it: cd "$(quickfiles)"
             cx.on_app_quit(|cx| {
                 println!("{}", cx.get_cur_tab().read(cx).path().display());
+                paths::remove_clean_root();
                 async {}
             }).detach();
 

@@ -1,10 +1,53 @@
-use std::{env::home_dir, path::PathBuf};
+use std::{env::home_dir, path::{Path, PathBuf}, sync::OnceLock};
 use directories::ProjectDirs;
+
+/// Set in clean mode (`--clean`): the empty temporary folder that takes the place
+/// of all the user's folders, so that no setting of theirs is read or changed.
+static CLEAN_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// A new folder for clean mode, inside the system's temporary folder and
+/// named after this process, so that two clean windows never share it.
+/// It is not created: nothing needs it until something is saved.
+pub fn new_clean_root() -> PathBuf {
+    std::env::temp_dir().join(format!("quickfiles-clean-{}", std::process::id()))
+}
+
+/// Starts clean mode: from now on every user folder is inside `root`.
+/// Only the first call has effect, and it must come before any of them is read.
+pub fn use_clean_root(root: PathBuf) {
+    let _ = CLEAN_ROOT.set(root);
+}
+
+/// The folder of clean mode, `None` outside of it.
+pub fn clean_root() -> Option<&'static Path> {
+    CLEAN_ROOT.get().map(PathBuf::as_path)
+}
+
+/// Removes the folder of clean mode, if any, with all it holds. Both the UI and
+/// its daemon call it when they stop: whichever comes last finds it still there.
+pub fn remove_clean_root() {
+    let Some(root) = clean_root() else { return };
+    match std::fs::remove_dir_all(root) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            log::warn!("Could not remove the folder of clean mode {}: {e}", root.display());
+        }
+        _ => {}
+    }
+}
+
+/// One of the user's folders: `clean_name` inside the folder of clean mode,
+/// or else the system's one that `system` picks.
+fn user_dir(clean_name: &str, system: impl FnOnce(&ProjectDirs) -> &Path) -> Option<PathBuf> {
+    match clean_root() {
+        Some(root) => Some(root.join(clean_name)),
+        None => ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| system(&dirs).to_path_buf()),
+    }
+}
 
 /// Folder of the user's configuration files (config, keymap), as typical
 /// for the operating system. `None` when the system doesn't provide one.
 pub fn config_dir() -> Option<PathBuf> {
-    ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| dirs.config_dir().to_path_buf())
+    user_dir("config", ProjectDirs::config_dir)
 }
 
 /// Folder of the color themes, one JSON file each, inside the configuration folder.
@@ -22,15 +65,14 @@ pub fn icons_dir() -> Option<PathBuf> {
 /// for the operating system: on Linux `~/.local/share/quickfiles`.
 /// `None` when the system doesn't provide one.
 pub fn data_dir() -> Option<PathBuf> {
-    ProjectDirs::from("it", "andreadev", "quickfiles").map(|dirs| dirs.data_dir().to_path_buf())
+    user_dir("data", ProjectDirs::data_dir)
 }
 
 /// Folder of what the application leaves behind but doesn't need (logs):
 /// on Linux `~/.local/state/quickfiles`, elsewhere the local data folder.
 /// `None` when the system doesn't provide one.
 pub fn state_dir() -> Option<PathBuf> {
-    ProjectDirs::from("it", "andreadev", "quickfiles")
-        .map(|dirs| dirs.state_dir().unwrap_or(dirs.data_local_dir()).to_path_buf())
+    user_dir("state", |dirs| dirs.state_dir().unwrap_or(dirs.data_local_dir()))
 }
 
 /// Replaces a leading "~" with the home folder.

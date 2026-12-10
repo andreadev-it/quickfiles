@@ -282,9 +282,13 @@ fn connect_or_start() -> io::Result<Stream> {
 
 /// Starts this same executable with the hidden `--daemon` flag, detached:
 /// no terminal signals, and stdout free for the path printed on quit.
+/// In clean mode the daemon gets the clean folder, to be clean too.
 fn start_daemon() -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command.arg("--daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(daemon_log());
+    if let Some(root) = paths::clean_root() {
+        command.arg("--clean-root").arg(root);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
