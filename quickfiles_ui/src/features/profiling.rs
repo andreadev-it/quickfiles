@@ -30,7 +30,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// is stuck and the scenario fails. Far beyond any real wait
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Before the next step, the runner waits until no frame is drawn for this long:
-/// what the previous step still has to draw would slow the next one
+/// the work left over from a step, like loading the preview, must not end up
+/// in the time of the next one
 const QUIET_TIME: Duration = Duration::from_millis(250);
 /// The longest wait for `QUIET_TIME`: a spinner or an animation draws frames
 /// without end, and the next step would never start
