@@ -120,6 +120,9 @@ fn main() {
             let folder = folder.unwrap_or_else(|| config.start_folder());
             let app_state = AppState::new(config, folder, cx);
             cx.set_global(app_state);
+            // Only in the build of `cargo perf`
+            #[cfg(feature = "profiling")]
+            features::profiling::init(cx);
 
             // The folder of the last active tab goes to stdout on quit,
             // so a shell can follow it: cd "$(quickfiles)"
