@@ -26,12 +26,14 @@ const OUTPUT_VARIABLE: &str = "QUICKFILES_PERF_OUTPUT";
 /// How often the runner looks for new frames and folders. The times come from
 /// the events themselves, so this only delays the runner, not the measures
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-/// Longer than any folder of the scenarios takes: the scenario failed
+/// How long a step may wait for its folder or its frame: past it, the step
+/// is stuck and the scenario fails. Far beyond any real wait
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
-/// After a step the window has settled when no frame came for this long, so
-/// that the next step doesn't measure what the previous one left behind
+/// Before the next step, the runner waits until no frame is drawn for this long:
+/// what the previous step still has to draw would slow the next one
 const QUIET_TIME: Duration = Duration::from_millis(250);
-/// A spinner or an animation never lets the window settle
+/// The longest wait for `QUIET_TIME`: a spinner or an animation draws frames
+/// without end, and the next step would never start
 const MAX_SETTLE_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
