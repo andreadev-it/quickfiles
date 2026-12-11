@@ -12,23 +12,23 @@ use crate::scenarios::Scenario;
 /// Far longer than any scenario: the app is stuck
 const RUN_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// What the app writes: moments in nanoseconds since the Unix epoch
-/// (quickfiles_ui/src/features/profiling.rs).
+/// What the app writes (quickfiles_ui/src/features/profiling.rs): when it
+/// started running in the system's time, then milliseconds from that moment
+/// for the startup and from each action for the steps.
 #[derive(Deserialize)]
 struct Report {
-    app_init: u64,
-    first_present: Option<u64>,
-    folder_loaded: Option<u64>,
-    folder_present: Option<u64>,
+    app_init_unix_ns: u64,
+    first_present: Option<f64>,
+    folder_loaded: Option<f64>,
+    folder_present: Option<f64>,
     steps: Vec<StepReport>,
     error: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct StepReport {
-    action: u64,
-    loaded: Option<u64>,
-    present: u64,
+    loaded: Option<f64>,
+    present: f64,
 }
 
 /// The times of one run, in milliseconds.
@@ -84,24 +84,18 @@ pub fn run(exe: &Path, scenario: &Scenario, dir: &Path) -> Result<RunTimes> {
     if let Some(error) = report.error {
         bail!("the scenario {} failed: {error}; the app's log is in {}", scenario.name, log.display());
     }
-    let since_spawn = |moment: u64| ms(moment.saturating_sub(spawned));
+    // The only time measured across the two processes: the rest is in the app
+    let app_init = report.app_init_unix_ns.saturating_sub(spawned) as f64 / 1_000_000.0;
     let missing = || anyhow::anyhow!("the app wrote incomplete times");
     Ok(RunTimes {
-        app_init: since_spawn(report.app_init),
-        first_frame: since_spawn(report.first_present.ok_or_else(missing)?),
-        folder_loaded: since_spawn(report.folder_loaded.ok_or_else(missing)?),
-        folder_visible: since_spawn(report.folder_present.ok_or_else(missing)?),
-        steps: report.steps.iter().map(|step| StepTimes {
-            loaded: step.loaded.map(|loaded| ms(loaded.saturating_sub(step.action))),
-            visible: ms(step.present.saturating_sub(step.action)),
-        }).collect(),
+        app_init,
+        first_frame: app_init + report.first_present.ok_or_else(missing)?,
+        folder_loaded: app_init + report.folder_loaded.ok_or_else(missing)?,
+        folder_visible: app_init + report.folder_present.ok_or_else(missing)?,
+        steps: report.steps.iter().map(|step| StepTimes { loaded: step.loaded, visible: step.present }).collect(),
     })
 }
 
 fn unix_ns_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64)
-}
-
-fn ms(ns: u64) -> f64 {
-    ns as f64 / 1_000_000.0
 }

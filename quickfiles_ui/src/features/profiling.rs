@@ -4,8 +4,9 @@
 //! The scenario comes as JSON in `QUICKFILES_PERF_SCENARIO`: a list of actions,
 //! each dispatched to the window once the previous one has settled. The times
 //! go as JSON to the file named by `QUICKFILES_PERF_OUTPUT`, then the app quits.
-//! Each time is a moment in nanoseconds since the Unix epoch, so that
-//! quickfiles_perf can also measure from when it started the process.
+//! The times are milliseconds measured with `Instant`, inside this process.
+//! Only the moment the app started running is also given in the system's time,
+//! which quickfiles_perf can compare with when it started the process.
 //!
 //! The frames come from GPUI's foreground journal, which records when each one
 //! is presented; the folders tell when their content arrives with their events.
@@ -64,46 +65,28 @@ enum Wait {
 
 #[derive(Serialize, Default)]
 struct Report {
-    /// When the app started running, before the window opened
-    app_init: u64,
-    first_present: Option<u64>,
-    /// When the content of the start folder arrived from the daemon
-    folder_loaded: Option<u64>,
-    /// When the start folder was first presented
-    folder_present: Option<u64>,
+    /// When the app started running, before the window opened, in
+    /// nanoseconds since the Unix epoch
+    app_init_unix_ns: u64,
+    /// The times of the startup, in milliseconds since the app started running
+    first_present: Option<f64>,
+    /// The content of the start folder arrived from the daemon
+    folder_loaded: Option<f64>,
+    folder_present: Option<f64>,
     steps: Vec<StepReport>,
     error: Option<String>,
 }
 
+/// In milliseconds since the action was dispatched.
 #[derive(Serialize)]
 struct StepReport {
-    /// When the action was dispatched
-    action: u64,
-    /// When the folder's content arrived, for the steps that wait for one
-    loaded: Option<u64>,
-    present: u64,
+    /// The folder's content arrived, for the steps that wait for one
+    loaded: Option<f64>,
+    present: f64,
 }
 
-/// Turns an `Instant` into nanoseconds since the Unix epoch, comparable
-/// between processes.
-#[derive(Clone, Copy)]
-struct Clock {
-    instant: Instant,
-    unix_ns: u64,
-}
-
-impl Clock {
-    fn now() -> Self {
-        let unix_ns = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
-        Self { instant: Instant::now(), unix_ns }
-    }
-
-    fn unix_ns(&self, at: Instant) -> u64 {
-        match at.checked_duration_since(self.instant) {
-            Some(after) => self.unix_ns + after.as_nanos() as u64,
-            None => self.unix_ns - self.instant.duration_since(at).as_nanos() as u64,
-        }
-    }
+fn ms_between(from: Instant, to: Instant) -> f64 {
+    to.saturating_duration_since(from).as_secs_f64() * 1000.0
 }
 
 /// Starts the scenario in `QUICKFILES_PERF_SCENARIO`, if any. Before the
@@ -114,7 +97,8 @@ pub fn init(cx: &mut App) {
         log::error!("{SCENARIO_VARIABLE} needs {OUTPUT_VARIABLE}, the file to write the times to");
         return;
     };
-    let clock = Clock::now();
+    let started = Instant::now();
+    let app_init_unix_ns = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
 
     let loads = Rc::new(RefCell::new(Vec::new()));
     cx.observe_new::<Folder>({
@@ -129,9 +113,9 @@ pub fn init(cx: &mut App) {
     })
     .detach();
 
-    let mut runner = Runner { clock, loads, journal: cx.foreground_journal().collector(), frames: Vec::new() };
+    let mut runner = Runner { started, loads, journal: cx.foreground_journal().collector(), frames: Vec::new() };
     cx.spawn(async move |cx| {
-        let mut report = Report { app_init: clock.unix_ns(clock.instant), ..Report::default() };
+        let mut report = Report { app_init_unix_ns, ..Report::default() };
         let result = match serde_json::from_str::<Scenario>(&scenario) {
             Ok(scenario) => runner.run(&scenario, &mut report, cx).await,
             Err(e) => Err(format!("The scenario is not valid: {e}")),
@@ -148,7 +132,8 @@ pub fn init(cx: &mut App) {
 }
 
 struct Runner {
-    clock: Clock,
+    /// When the app started running
+    started: Instant,
     /// Each folder whose content arrived, and when
     loads: Rc<RefCell<Vec<(PathBuf, Instant)>>>,
     journal: ForegroundJournalCollector,
@@ -159,14 +144,14 @@ struct Runner {
 impl Runner {
     async fn run(&mut self, scenario: &Scenario, report: &mut Report, cx: &mut AsyncApp) -> Result<(), String> {
         let first = self.wait("the first frame", cx, |this| this.frames.first().map(|&(_, presented)| presented)).await?;
-        report.first_present = Some(self.clock.unix_ns(first));
+        report.first_present = Some(ms_between(self.started, first));
 
         let start_folder = cx.update(|cx| cx.get_cur_tab().read(cx).path());
-        let since = self.clock.instant;
+        let since = self.started;
         let loaded = self.wait("the start folder", cx, |this| this.loaded_after(&start_folder, since)).await?;
         let present = self.wait("the start folder's frame", cx, |this| this.frame_after(loaded)).await?;
-        report.folder_loaded = Some(self.clock.unix_ns(loaded));
-        report.folder_present = Some(self.clock.unix_ns(present));
+        report.folder_loaded = Some(ms_between(self.started, loaded));
+        report.folder_present = Some(ms_between(self.started, present));
         self.settle(cx).await;
 
         for (index, step) in scenario.steps.iter().enumerate() {
@@ -194,9 +179,8 @@ impl Runner {
         };
         let present = self.wait("the frame", cx, |this| this.frame_after(drawn_after)).await?;
         Ok(StepReport {
-            action: self.clock.unix_ns(started),
-            loaded: loaded.map(|loaded| self.clock.unix_ns(loaded)),
-            present: self.clock.unix_ns(present),
+            loaded: loaded.map(|loaded| ms_between(started, loaded)),
+            present: ms_between(started, present),
         })
     }
 
