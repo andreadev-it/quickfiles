@@ -98,6 +98,8 @@ fn main() {
     if args.clean {
         paths::use_clean_root(paths::new_clean_root());
     }
+    // While the UI gets ready; after the clean root, which names the socket
+    let connecting = daemon::connect();
     let folder = args.path.as_deref().and_then(command_line_folder);
 
     Application::with_platform(current_platform(false))
@@ -105,7 +107,7 @@ fn main() {
         .run(move |cx: &mut App| {
             features::toasts::init(cx);
             input::init(cx);
-            daemon::init(cx);
+            daemon::init(connecting, cx);
             features::init(cx);
 
             let bounds = Bounds::centered(None, size(px(1000.), px(700.)), cx);
