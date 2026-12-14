@@ -1,12 +1,12 @@
-//! `cargo perf`: measures how long quickfiles takes to start and to open and
-//! move between folders, and compares it with the last baseline saved on
-//! this machine.
+//! `cargo perf`: measures how long quickfiles takes to start, to open folders
+//! and to scroll, and compares it with the last baseline saved on this
+//! machine and with the targets every machine must meet.
 //!
 //! It builds quickfiles with the `profiling` feature, prepares the test
 //! folders, then starts the real app many times with `--clean`: each time the
 //! app runs a scenario (a list of actions) by itself, writes its times and
 //! quits. The baseline and the results stay on this machine, outside the
-//! repository: see `storage`.
+//! repository: see `storage`. The targets are in the repository: see `targets`.
 
 mod compile;
 mod fixtures;
@@ -14,6 +14,7 @@ mod launch;
 mod report;
 mod scenarios;
 mod storage;
+mod targets;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,7 +22,7 @@ use anyhow::Result;
 use clap::Parser;
 use crate::report::Samples;
 
-/// Measures the startup and the navigation times of quickfiles.
+/// Measures the startup, opening and scrolling times of quickfiles.
 #[derive(Parser)]
 #[command(about)]
 struct Args {
@@ -57,8 +58,10 @@ fn main() -> ExitCode {
     }
 }
 
-/// Whether no time regressed.
+/// Whether every time stayed under its target and, unless it is saved as
+/// the new baseline, within the tolerance of the baseline.
 fn run(args: Args) -> Result<bool> {
+    let targets = targets::load()?;
     let dir = storage::dir(args.baseline_dir)?;
     println!("Baseline and results: {}", dir.display());
     if let Some(warning) = storage::power_warning() {
@@ -89,7 +92,13 @@ fn run(args: Args) -> Result<bool> {
 
     let baseline = storage::load_baseline(&dir)?;
     let results = samples.results();
-    let regressions = report::print(&results, baseline.as_ref(), args.tolerance);
+    let problems = report::print(&results, baseline.as_ref(), &targets, args.tolerance);
+    for name in targets.keys() {
+        let ran = scenarios.iter().any(|scenario| name.split(" › ").next() == Some(scenario.name));
+        if ran && !results.iter().any(|measure| measure.name == *name) {
+            println!("warning: the target \"{name}\" in targets.json is not a measure");
+        }
+    }
     let saved = storage::save_results(&dir, &results)?;
     println!("Results saved in {}", saved.display());
     if args.save_baseline {
@@ -98,8 +107,11 @@ fn run(args: Args) -> Result<bool> {
     } else if baseline.is_none() {
         println!("No baseline yet: run again with --save-baseline to keep these times as one.");
     }
-    if regressions > 0 {
-        println!("{regressions} time(s) regressed more than {}% over the baseline.", args.tolerance);
+    if problems.regressions > 0 {
+        println!("{} time(s) regressed more than {}% over the baseline.", problems.regressions, args.tolerance);
     }
-    Ok(regressions == 0 || args.save_baseline)
+    if problems.over_target > 0 {
+        println!("{} time(s) over their target.", problems.over_target);
+    }
+    Ok(problems.over_target == 0 && (problems.regressions == 0 || args.save_baseline))
 }

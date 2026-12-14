@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use serde::Serialize;
 use serde_json::{Value, json};
-use crate::fixtures::{DEPTH, Fixtures};
+use crate::fixtures::Fixtures;
 
 pub struct Scenario {
     pub name: &'static str,
@@ -52,15 +52,12 @@ pub fn all(fixtures: &Fixtures) -> Vec<Scenario> {
         Step::new(format!("open {count} files"), "quickfiles::NavigateTo", Wait::Folder)
             .args(json!({ "path": path }))
     });
-    let enter = (0..DEPTH).map(|_| Step::new("enter a folder", "current_folder::Enter", Wait::Folder));
-    let parent = (0..DEPTH).map(|_| Step::new("go to the parent", "current_folder::GoToParent", Wait::Folder));
     let scroll = (0..10).map(|_| Step::new("scroll half a page", "current_folder::ScrollHalfPageDown", Wait::Frame));
 
     vec![
         // Only the startup: its times are measured from when the process starts
         Scenario { name: "startup", start: fixtures.of_size(1000).to_path_buf(), steps: Vec::new() },
         Scenario { name: "open", start: fixtures.root.clone(), steps: open_steps.collect() },
-        Scenario { name: "navigate", start: fixtures.deep.clone(), steps: enter.chain(parent).collect() },
         Scenario { name: "scroll", start: fixtures.largest().to_path_buf(), steps: scroll.collect() },
     ]
 }
