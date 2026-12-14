@@ -4,6 +4,7 @@ members = [
     "quickfiles_core",
     "quickfiles_ui",
     "quickfiles_daemon",
+    "quickfiles_perf",
 ]
 resolver = "2"
 

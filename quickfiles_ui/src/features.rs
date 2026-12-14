@@ -16,6 +16,8 @@ pub mod command_palette;
 pub mod help;
 pub mod icons;
 pub mod operations;
+#[cfg(feature = "profiling")]
+pub mod profiling;
 
 pub fn init(cx: &mut gpui::App) {
     tabs::init(cx);

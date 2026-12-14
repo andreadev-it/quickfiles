@@ -4,6 +4,10 @@ version.workspace = true
 edition = "2024"
 license = "GPL-3.0-or-later"
 
+[features]
+# Only for `cargo perf`: GPUI's profiler and the runner of the performance scenarios
+profiling = ["gpui-unofficial/profiler"]
+
 [dependencies]
 anyhow = "1.0.102"
 async-channel = "2.5.0"

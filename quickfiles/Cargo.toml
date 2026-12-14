@@ -6,6 +6,10 @@ license = "GPL-3.0-or-later"
 # The other binary is the Windows launcher, quickfiles.com
 default-run = "quickfiles"
 
+[features]
+# Only for `cargo perf` (quickfiles_perf): never in a release
+profiling = ["quickfiles_ui/profiling"]
+
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 gpui-unofficial = "1.28.1"
