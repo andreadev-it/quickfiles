@@ -1,6 +1,7 @@
 //! The connection to the daemon, which reads and changes the files for the UI:
-//! the UI never touches them itself. The daemon is started when it isn't
-//! running; when it can't be reached, every request fails.
+//! the UI never touches them itself. The connection is made on another thread,
+//! from the start of the app, starting the daemon when it isn't running; when
+//! it can't be reached, every request fails.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -8,6 +9,8 @@ use std::io::{self, BufReader, ErrorKind};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::mpsc;
+use std::mem;
 use std::thread;
 use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
@@ -32,6 +35,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(1);
 
 enum Connection {
     NotConnected,
+    Connecting(Connecting),
     Connected(SendHalf),
     /// It couldn't be started: every request fails until the app closes
     Unavailable,
@@ -52,10 +56,30 @@ type AppEventHandler = Rc<dyn Fn(AppEvent, &mut App)>;
 
 impl Global for Daemon {}
 
-pub fn init(cx: &mut App) {
+/// A connection to the daemon being made on another thread.
+pub struct Connecting(mpsc::Receiver<io::Result<Stream>>);
+
+impl Connecting {
+    fn wait(self) -> io::Result<Stream> {
+        // The thread is gone without an answer only if it panicked
+        self.0.recv().unwrap_or_else(|_| Err(io::Error::other("Could not connect to the daemon")))
+    }
+}
+
+/// Starts connecting to the daemon, starting it if it isn't running.
+pub fn connect() -> Connecting {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(connect_or_start());
+    });
+    Connecting(receiver)
+}
+
+/// The requests wait for `connecting` if it isn't made yet.
+pub fn init(connecting: Connecting, cx: &mut App) {
     let jobs = cx.new(|_| Vec::new());
     cx.set_global(Daemon {
-        connection: Connection::NotConnected,
+        connection: Connection::Connecting(connecting),
         next_id: 0,
         pending: HashMap::new(),
         jobs,
@@ -245,10 +269,16 @@ fn send_request(request_for: impl FnOnce(RequestId) -> Request, cx: &mut App) ->
 }
 
 fn connect_if_needed(cx: &mut App) {
-    if !matches!(cx.global::<Daemon>().connection, Connection::NotConnected) {
-        return;
-    }
-    let connection = match connect_or_start() {
+    let daemon = cx.global_mut::<Daemon>();
+    let connecting = match mem::replace(&mut daemon.connection, Connection::NotConnected) {
+        Connection::NotConnected => connect(),
+        Connection::Connecting(connecting) => connecting,
+        connection => {
+            daemon.connection = connection;
+            return;
+        }
+    };
+    let connection = match connecting.wait() {
         Ok(stream) => {
             let (receiver, sender) = stream.split();
             read_responses(receiver, cx);
