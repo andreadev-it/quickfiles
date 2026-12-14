@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::launch::RunTimes;
 use crate::scenarios::Scenario;
 use crate::storage::Baseline;
+use crate::targets::Targets;
 
 /// A time that changed by less than this is noise, whatever the percentage:
 /// a step of 2 ms that takes 2.5 ms
@@ -73,33 +74,52 @@ pub struct Measure {
     pub samples: usize,
 }
 
-/// Prints the table; returns how many measures regressed.
-pub fn print(results: &[Measure], baseline: Option<&Baseline>, tolerance: f64) -> usize {
+/// What went wrong in a session.
+#[derive(Default)]
+pub struct Problems {
+    /// Measures slower than the baseline by more than the tolerance
+    pub regressions: usize,
+    /// Measures slower than their target
+    pub over_target: usize,
+}
+
+/// Prints the table, with the baseline and the targets when there are.
+pub fn print(results: &[Measure], baseline: Option<&Baseline>, targets: &Targets, tolerance: f64) -> Problems {
     let width = results.iter().map(|measure| display_name(measure).chars().count()).max().unwrap_or(0);
-    println!("{:<width$}  {:>9}  {:>9}  {:>9}  {:>7}", "Time (ms)", "median", "p95", "baseline", "Δ");
-    let mut regressions = 0;
+    println!("{:<width$}  {:>9}  {:>9}  {:>9}  {:>7}  {:>7}", "Time (ms)", "median", "p95", "baseline", "Δ", "target");
+    let mut problems = Problems::default();
     for measure in results {
         let name = display_name(measure);
+        let mut verdicts = Vec::new();
         let previous = baseline.and_then(|baseline| baseline.median(&measure.name));
-        let (previous_text, change_text, verdict) = match previous {
+        let (previous_text, change_text) = match previous {
             Some(previous) => {
                 let change = measure.median - previous;
                 let percent = if previous > 0.0 { change / previous * 100.0 } else { 0.0 };
-                let verdict = if change.abs() < MIN_CHANGE_MS || percent.abs() <= tolerance {
-                    ""
-                } else if change > 0.0 {
-                    regressions += 1;
-                    "REGRESSION"
-                } else {
-                    "better"
-                };
-                (format!("{previous:.1}"), format!("{percent:+.0}%"), verdict)
+                if change.abs() >= MIN_CHANGE_MS && percent.abs() > tolerance {
+                    if change > 0.0 {
+                        problems.regressions += 1;
+                        verdicts.push("REGRESSION");
+                    } else {
+                        verdicts.push("better");
+                    }
+                }
+                (format!("{previous:.1}"), format!("{percent:+.0}%"))
             }
-            None => (String::from("-"), String::new(), ""),
+            None => (String::from("-"), String::new()),
         };
-        println!("{name:<width$}  {:>9.1}  {:>9.1}  {previous_text:>9}  {change_text:>7}  {verdict}", measure.median, measure.p95);
+        let target = targets.get(&measure.name);
+        if target.is_some_and(|target| measure.median > *target) {
+            problems.over_target += 1;
+            verdicts.push("OVER TARGET");
+        }
+        let target_text = target.map(|target| format!("{target:.0}")).unwrap_or_default();
+        println!(
+            "{name:<width$}  {:>9.1}  {:>9.1}  {previous_text:>9}  {change_text:>7}  {target_text:>7}  {}",
+            measure.median, measure.p95, verdicts.join(", "),
+        );
     }
-    regressions
+    problems
 }
 
 /// The parts are indented under their measure, with only their last name.
