@@ -59,6 +59,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             (&["/"], "Filter the items by name"),
             (&["ctrl-r"], "In the filter: regular expressions"),
             (&["ctrl-h"], "In the filter: find and replace"),
+            (&["ctrl-j", "ctrl-k"], "In the filter: next or previous item"),
             (&["enter"], "Back to the list, keeping the filter"),
             (&["escape"], "Close the filter"),
         ],

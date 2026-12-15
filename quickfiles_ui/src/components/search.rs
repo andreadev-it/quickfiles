@@ -1,6 +1,11 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*, rems};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyContext, Keystroke, ParentElement, Render, Styled, Window, div, prelude::*, rems};
 use crate::features::filter::SearchQuery;
 use crate::components::{KeyNotUsed, TextChanged, TextInput, button};
+use crate::input::{self, BOUNDARY_CONTEXT};
+
+/// The keymap context of the search bar: a boundary, so the folder's and the
+/// global keys don't run while typing.
+const KEY_CONTEXT: &str = "Filter";
 
 pub struct SearchChanged(pub SearchQuery);
 
@@ -51,21 +56,22 @@ impl Search {
                 "tab" if this.replace_input.is_none() => cx.emit(EnterFolderRequested),
                 "shift-tab" if this.replace_input.is_none() => cx.emit(ParentFolderRequested),
                 "tab" | "shift-tab" => this.focus_replace(window, cx),
-                key => this.on_shared_key(key, window, cx),
+                _ => this.on_shared_key(keystroke, window, cx),
             }
         }).detach();
         Self { input, replace_input: None }
     }
 
-    /// The keys that work the same in the search and in the replacement.
-    fn on_shared_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match key {
+    /// The keys that work the same in the search and in the replacement; the
+    /// others run the "Filter" bindings.
+    fn on_shared_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        match keystroke.unparse(cx.platform_info().os).as_str() {
             "ctrl-r" => {
                 Self::toggle_regex(cx);
                 self.emit_changed(cx);
             }
             "ctrl-h" => self.toggle_replace(window, cx),
-            _ => {}
+            _ => { input::dispatch_key(keystroke, window, cx); }
         }
     }
 
@@ -82,7 +88,7 @@ impl Search {
                     }
                     "escape" => cx.emit(SearchDismissed),
                     "tab" | "shift-tab" => window.focus(&this.input.focus_handle(cx), cx),
-                    key => this.on_shared_key(key, window, cx),
+                    _ => this.on_shared_key(keystroke, window, cx),
                 }
             }).detach();
             window.focus(&replace_input.focus_handle(cx), cx);
@@ -142,7 +148,11 @@ impl Render for Search {
                     }))
             );
 
+        let mut key_context = KeyContext::default();
+        key_context.add(KEY_CONTEXT);
+        key_context.add(BOUNDARY_CONTEXT);
         div()
+            .key_context(key_context)
             .flex()
             .flex_col()
             .child(search_row)

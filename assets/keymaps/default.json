@@ -1,10 +1,11 @@
 // Default quickfiles keymap.
 //
 // Bindings are grouped by key context: "Global" applies everywhere, the other
-// contexts only while the focused element is inside them. Inside a picker or
-// a dialog only their own contexts apply, not "Global".
-// The pickers' query field types the keys it uses; the others run the
-// "Picker" bindings, which are single keys: no sequences, no counts.
+// contexts only while the focused element is inside them. Inside a picker, a
+// dialog or the filter bar only their own contexts apply, not "Global".
+// The pickers' query field and the filter bar type the keys they use; the
+// others run the "Picker" or "Filter" bindings, which are single keys: no
+// sequences, no counts.
 // Sequences are written with spaces between keys ("g t"). A count typed before
 // a binding ("5j") is passed to the action, which decides what it means.
 // Values starting with "operator::" wait for one more character ("m a").
@@ -93,6 +94,14 @@
         "e": "sidebar::EjectDevice",
         "J": "sidebar::MoveMarkerDown",
         "K": "sidebar::MoveMarkerUp"
+    },
+    "Filter": {
+        "down": "current_folder::SelectNext",
+        "ctrl-j": "current_folder::SelectNext",
+        "ctrl-n": "current_folder::SelectNext",
+        "up": "current_folder::SelectPrev",
+        "ctrl-k": "current_folder::SelectPrev",
+        "ctrl-p": "current_folder::SelectPrev"
     },
     "Picker": {
         "down": "picker::SelectNext",
