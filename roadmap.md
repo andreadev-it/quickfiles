@@ -25,4 +25,4 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 - What to show for owner and permissions on Windows ([#5](https://github.com/andreadev-it/quickfiles/issues/5)).
 - Visible warning when deleting permanently ([#6](https://github.com/andreadev-it/quickfiles/issues/6)).
 - Simpler code to keep the current item after a delete ([#7](https://github.com/andreadev-it/quickfiles/issues/7)).
-- Performance: profiling first, to measure where the time goes, then a review of the whole architecture if it shows a problem.
+- Performance: watch the `cargo perf` measurements and review the architecture where they show a problem.

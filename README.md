@@ -19,7 +19,7 @@ A graphical file manager driven by the keyboard, with vim-style keys, counts and
 - **Jump to frequent folders** like zoxide: `ctrl-space` lists the folders you visit most often and most recently.
 - **Configurable**: settings, key bindings and color themes in JSON files.
 - **Shell integration**: on exit it prints the folder it was left in, so `cd "$(quickfiles)"` follows it.
-- File operations, folder watching and thumbnails run in a background daemon, so the interface never waits on the disk.
+- File operations, disks and thumbnails run in a background daemon, so the interface never waits on the disk.
 
 ## Installation
 
@@ -77,7 +77,7 @@ Every commit on `main` is also built and published as the [`continuous` prerelea
 
 ### From source
 
-You need a recent stable Rust toolchain (edition 2024, Rust 1.85 or newer); on Windows, the MSVC toolchain. On Linux, GPUI also needs some system libraries. On Debian and Ubuntu:
+You need a recent stable Rust toolchain; on Windows, the MSVC toolchain. On Linux, GPUI also needs some system libraries. On Debian and Ubuntu:
 
 ```sh
 sudo apt install pkg-config cmake libfontconfig-dev libfreetype-dev \
