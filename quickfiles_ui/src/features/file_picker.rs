@@ -8,7 +8,7 @@ use quickfiles_core::files::{WalkOptions, WalkedItem};
 use crate::structs::ThemeExtension;
 use crate::components::{Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::daemon;
-use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
+use crate::features::fuzzy::{FuzzyMatch, MatchOn, highlight_ranges};
 use crate::structs::{StateExtension, TabData};
 
 actions!(quickfiles, [OpenFilePicker]);
@@ -30,8 +30,8 @@ impl PickerDelegate for FilePicker {
         item.relative_path.to_string_lossy().into_owned()
     }
 
-    fn matches_paths(&self) -> bool {
-        true
+    fn match_on(&self) -> MatchOn {
+        MatchOn::Path
     }
 
     /// The name first, then the folder it is in, dimmed.

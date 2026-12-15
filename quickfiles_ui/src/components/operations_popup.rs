@@ -1,6 +1,6 @@
 //! The file operations running, listed above the status bar.
 
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Subscription, Window, div, px};
+use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription, Window, actions, div, px};
 use quickfiles_core::protocol::JobStatus;
 use crate::components::{ProgressBar, icon, tooltip_box};
 use crate::daemon;
@@ -9,6 +9,11 @@ use crate::structs::ThemeExtension;
 
 const KEY_CONTEXT: &str = "OperationsPopup";
 const POPUP_WIDTH: f32 = 300.0;
+
+actions!(operations_popup, [
+    /// Closes the list of operations
+    Close,
+]);
 
 /// The popup is done: whoever shows it closes it.
 pub struct OperationsDismissed;
@@ -31,14 +36,6 @@ impl OperationsPopup {
         // Unfocused, like behind a modal, it would no longer hear its keys
         let _focus_out = cx.on_focus_out(&focus_handle, window, |_, _, _, cx| cx.emit(OperationsDismissed));
         Self { focus_handle, jobs, _focus_out }
-    }
-
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.key == "escape" || keystroke.key_char.as_deref() == Some("q") {
-            cx.emit(OperationsDismissed);
-            cx.stop_propagation();
-        }
     }
 }
 
@@ -82,7 +79,7 @@ impl Render for OperationsPopup {
         tooltip_box(&theme)
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
-            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(OperationsDismissed)))
             .w(px(POPUP_WIDTH))
             .py_2()
             .flex()

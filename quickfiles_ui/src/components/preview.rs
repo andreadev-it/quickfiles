@@ -84,7 +84,7 @@ impl Preview {
             });
         }));
         let folder = item.filter(QuickItem::is_dir).map(|item| item.path);
-        ShownFolder::show(self, folder, cx);
+        ShownFolder::show(self, folder, false, cx);
     }
 
     fn clear_thumbnail(&mut self, cx: &mut App) {
@@ -188,7 +188,7 @@ impl Render for Preview {
 /// The thumbnail as GPUI draws it, with its pixels in BGRA.
 fn render_image(thumbnail: Thumbnail) -> Result<Arc<RenderImage>, ThumbnailError> {
     let Thumbnail { width, height, mut rgba } = thumbnail;
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let buffer = RgbaImage::from_raw(width, height, rgba)

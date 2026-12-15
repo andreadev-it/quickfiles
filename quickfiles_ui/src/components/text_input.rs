@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
-use gpui::{App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, ShapedLine, Render, SharedString, Styled, Task, Window, div, prelude::*, px, rems};
+use gpui::{App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, ParentElement, Pixels, ShapedLine, Render, SharedString, Styled, Task, Window, div, prelude::*, px, rems};
 use crate::structs::ThemeExtension;
 use crate::input::TEXT_INPUT_CONTEXT;
 
@@ -11,17 +11,11 @@ const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub struct TextChanged(pub String);
 
-/// Keys the input doesn't use itself: what they mean is up to its parent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpecialKey {
-    Enter,
-    ShiftEnter,
-    Escape,
-    Tab,
-    ShiftTab,
-}
-
-pub struct SpecialKeyPressed(pub SpecialKey);
+/// A key the input doesn't use itself, like enter, escape, tab, the up and
+/// down arrows or most keys with ctrl: what it means is up to its owner.
+/// The keymap leaves text inputs alone, so this is the only way such keys
+/// reach anything; they don't bubble up to the elements around.
+pub struct KeyNotUsed(pub Keystroke);
 
 /// A single line of editable text, for searches and renames.
 pub struct TextInput {
@@ -40,7 +34,7 @@ pub struct TextInput {
 }
 
 impl EventEmitter<TextChanged> for TextInput {}
-impl EventEmitter<SpecialKeyPressed> for TextInput {}
+impl EventEmitter<KeyNotUsed> for TextInput {}
 
 impl TextInput {
     pub fn new(text: impl Into<String>, cx: &mut Context<Self>) -> Self {
@@ -80,20 +74,29 @@ impl TextInput {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
+        if !self.edit(&event.keystroke, cx) {
+            cx.emit(KeyNotUsed(event.keystroke.clone()));
+            cx.stop_propagation();
+            return;
+        }
+        // The cursor stays visible while typing
+        self.cursor_visible = true;
+        self.blink = start_blink(cx);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Edits the text or moves the cursor as `keystroke` says; false when the
+    /// input doesn't use it.
+    fn edit(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
         let modifiers = &keystroke.modifiers;
         if modifiers.alt || modifiers.platform || modifiers.function {
-            return;
+            return false;
         }
         let by_word = modifiers.control;
         let extend = modifiers.shift;
         let selection = self.selection();
         match keystroke.key.as_str() {
-            "enter" if extend => cx.emit(SpecialKeyPressed(SpecialKey::ShiftEnter)),
-            "enter" => cx.emit(SpecialKeyPressed(SpecialKey::Enter)),
-            "escape" => cx.emit(SpecialKeyPressed(SpecialKey::Escape)),
-            "tab" if extend => cx.emit(SpecialKeyPressed(SpecialKey::ShiftTab)),
-            "tab" => cx.emit(SpecialKeyPressed(SpecialKey::Tab)),
             key @ ("left" | "right" | "home" | "end") => {
                 let target = match key {
                     "home" => 0,
@@ -111,6 +114,8 @@ impl TextInput {
                     self.anchor = target;
                 }
             }
+            // Shift-delete is left to the owner, like the pickers' keys to remove an item
+            "delete" if extend => return false,
             "backspace" | "delete" if !selection.is_empty() => self.replace(selection, "", cx),
             "backspace" => {
                 let start = if by_word { self.prev_word() } else { self.prev_char() };
@@ -124,17 +129,13 @@ impl TextInput {
                 self.anchor = 0;
                 self.cursor = self.text.len();
             }
-            _ if by_word => return,
+            _ if by_word => return false,
             _ => match &keystroke.key_char {
                 Some(typed) if !typed.chars().any(char::is_control) => self.replace(selection, typed, cx),
-                _ => return,
+                _ => return false,
             },
         }
-        // The cursor stays visible while typing
-        self.cursor_visible = true;
-        self.blink = start_blink(cx);
-        cx.stop_propagation();
-        cx.notify();
+        true
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {

@@ -36,8 +36,21 @@ pub fn socket_name() -> io::Result<Name<'static>> {
 /// What the UI asks the daemon.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
+    /// The items of `path`. `is_navigation` when the user went to that
+    /// folder: the daemon counts it among the folders visited (see `FrequentFolders`)
     ListDir {
         id: RequestId,
+        #[serde(with = "crate::paths::native")]
+        path: PathBuf,
+        is_navigation: bool,
+    },
+    /// The folders the user goes to, those visited most often and most
+    /// recently first, answered with `Response::FrequentFolders`
+    FrequentFolders {
+        id: RequestId,
+    },
+    /// Removes `path` from the frequent folders; nothing answers it
+    ForgetFolder {
         #[serde(with = "crate::paths::native")]
         path: PathBuf,
     },
@@ -109,8 +122,9 @@ impl Request {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
-            | Self::Mount { id, .. } | Self::Eject { id, .. } | Self::Cancel { id } => Some(*id),
-            Self::Broadcast { .. } => None,
+            | Self::Mount { id, .. } | Self::Eject { id, .. } | Self::Cancel { id }
+            | Self::FrequentFolders { id } => Some(*id),
+            Self::Broadcast { .. } | Self::ForgetFolder { .. } => None,
         }
     }
 
@@ -179,7 +193,7 @@ impl Response {
         match self {
             Self::ListDir { id, .. } | Self::ListDevices { id, .. } | Self::FileOps { id, .. }
             | Self::InspectItem { id, .. } | Self::Thumbnail { id, .. } | Self::Walk { id, .. }
-            | Self::Mount { id, .. } | Self::Eject { id, .. } => Some(*id),
+            | Self::Mount { id, .. } | Self::Eject { id, .. } | Self::FrequentFolders { id, .. } => Some(*id),
             Self::Jobs { .. } | Self::Event { .. } => None,
         }
     }
@@ -194,6 +208,13 @@ impl Response {
     }
 }
 
+/// One of the folders of a `Response::FrequentFolders`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FrequentFolder {
+    #[serde(with = "crate::paths::native")]
+    pub path: PathBuf,
+}
+
 /// The daemon's answers, each with the id of the request it answers, and its
 /// news for every client.
 #[derive(Debug, Serialize, Deserialize)]
@@ -201,6 +222,10 @@ pub enum Response {
     ListDir {
         id: RequestId,
         result: Result<Vec<QuickItem>, LoadDirError>,
+    },
+    FrequentFolders {
+        id: RequestId,
+        folders: Vec<FrequentFolder>,
     },
     ListDevices {
         id: RequestId,
@@ -313,7 +338,7 @@ mod tests {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
         let path = PathBuf::from(OsStr::from_bytes(b"/tmp/caf\xe9"));
-        let request = Request::ListDir { id: 1, path };
+        let request = Request::ListDir { id: 1, path, is_navigation: false };
 
         let mut stream = Vec::new();
         send(&mut stream, &request).unwrap();

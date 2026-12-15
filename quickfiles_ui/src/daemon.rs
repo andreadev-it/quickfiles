@@ -90,12 +90,23 @@ pub fn init(connecting: Connecting, cx: &mut App) {
 /// Tells the other windows about `event`, through the daemon. Nothing
 /// answers: when the daemon can't be reached, the event is lost.
 pub fn broadcast(event: AppEvent, cx: &mut App) {
+    send_unanswered(Request::Broadcast { event }, cx);
+}
+
+/// Removes `path` from the frequent folders. Nothing answers: when the daemon
+/// can't be reached, the folder stays.
+pub fn forget_folder(path: PathBuf, cx: &mut App) {
+    send_unanswered(Request::ForgetFolder { path }, cx);
+}
+
+/// Sends a request nothing answers; it is lost when the daemon can't be reached.
+fn send_unanswered(request: Request, cx: &mut App) {
     connect_if_needed(cx);
     let daemon = cx.global_mut::<Daemon>();
     let Connection::Connected(sender) = &mut daemon.connection else {
         return;
     };
-    if let Err(e) = send(sender, &Request::Broadcast { event }) {
+    if let Err(e) = send(sender, &request) {
         log::error!("Could not reach the daemon: {e}");
         daemon.connection = Connection::NotConnected;
     }
@@ -112,12 +123,22 @@ pub fn jobs(cx: &App) -> Entity<Vec<JobStatus>> {
     cx.global::<Daemon>().jobs.clone()
 }
 
-/// The items of `path`; without the daemon, an error.
-pub async fn list_dir(path: PathBuf, cx: &AsyncApp) -> ListDirResult {
-    match request(|id| Request::ListDir { id, path }, cx).await {
+/// The items of `path`; without the daemon, an error. `is_navigation` when
+/// the user went to the folder, which counts it among the frequent folders.
+pub async fn list_dir(path: PathBuf, is_navigation: bool, cx: &AsyncApp) -> ListDirResult {
+    match request(|id| Request::ListDir { id, path, is_navigation }, cx).await {
         Ok(Response::ListDir { result, .. }) => result,
         Ok(_) => Err(LoadDirError::Io(WRONG_RESPONSE.to_string())),
         Err(e) => Err(LoadDirError::Io(e.to_string())),
+    }
+}
+
+/// The folders the user goes to, those visited most often and most recently first.
+pub async fn frequent_folders(cx: &AsyncApp) -> Result<Vec<PathBuf>, String> {
+    match request(|id| Request::FrequentFolders { id }, cx).await {
+        Ok(Response::FrequentFolders { folders, .. }) => Ok(folders.into_iter().map(|folder| folder.path).collect()),
+        Ok(_) => Err(WRONG_RESPONSE.to_string()),
+        Err(e) => Err(e.to_string()),
     }
 }
 

@@ -1,6 +1,7 @@
-use gpui::{AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, anchored, div, hsla, prelude::*, px};
+use gpui::{AnyView, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyContext, MouseButton, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, anchored, div, hsla, prelude::*, px};
 use crate::{components::{Sidebar, StatusBar, TabLayout, tab_list}, structs::{AppState, StateExtension, ThemeExtension}};
 use crate::features::file_picker::{OpenFilePicker, new_file_picker};
+use crate::features::folder_picker::{OpenFolderPicker, new_folder_picker};
 use crate::features::themes::{OpenThemePicker, new_theme_picker};
 use crate::features::markers::{OpenMarkerPicker, new_marker_picker};
 use crate::features::command_palette::{OpenCommandPalette, new_command_palette};
@@ -12,7 +13,7 @@ use crate::components::HelpDialog;
 use crate::features::toasts::toasts;
 use crate::features::tabs::TabExtension;
 use crate::features::transfer::{ItemsDropped, transfer_into};
-use crate::input::MODAL_CONTEXT;
+use crate::input::{BOUNDARY_CONTEXT, MODAL_CONTEXT};
 
 pub struct AppRoot {
     pub sidebar_view: Entity<Sidebar>,
@@ -224,6 +225,11 @@ impl AppRoot {
         self.show_modal(picker, window, cx);
     }
 
+    fn open_folder_picker(&mut self, _: &OpenFolderPicker, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = new_folder_picker(window, cx);
+        self.show_modal(picker, window, cx);
+    }
+
     fn open_theme_picker(&mut self, _: &OpenThemePicker, window: &mut Window, cx: &mut Context<Self>) {
         let picker = new_theme_picker(window, cx);
         self.show_modal(picker, window, cx);
@@ -250,8 +256,12 @@ impl AppRoot {
 
     /// The modal over a backdrop that dismisses it when clicked, with either button.
     fn render_modal(modal: &Modal, cx: &mut Context<Self>) -> impl IntoElement {
+        // A boundary: its keys run no action of the app behind it
+        let mut key_context = KeyContext::default();
+        key_context.add(MODAL_CONTEXT);
+        key_context.add(BOUNDARY_CONTEXT);
         // Clicks on the modal don't reach the backdrop
-        let content = div().occlude().key_context(MODAL_CONTEXT).child(modal.view.clone());
+        let content = div().occlude().key_context(key_context).child(modal.view.clone());
         div()
             .absolute()
             .top_0()
@@ -310,6 +320,7 @@ impl Render for AppRoot {
         div()
             .id("app")
             .on_action(cx.listener(Self::open_file_picker))
+            .on_action(cx.listener(Self::open_folder_picker))
             .on_action(cx.listener(Self::open_theme_picker))
             .on_action(cx.listener(Self::open_marker_picker))
             .on_action(cx.listener(Self::open_command_palette))

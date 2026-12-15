@@ -1,11 +1,16 @@
 //! A modal listing the default key bindings.
 
-use gpui::{App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ParentElement, Pixels, Render, Styled, Window, div, prelude::*, px, size};
+use gpui::{App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, ParentElement, Pixels, Render, Styled, Window, actions, div, prelude::*, px, size};
 use crate::components::{KeyHint, ModalDismissed, button};
 use crate::features::help::{HELP_SECTIONS, HelpSection};
 use crate::structs::ThemeExtension;
 
 const KEY_CONTEXT: &str = "HelpDialog";
+
+actions!(help_dialog, [
+    /// Closes the help
+    Close,
+]);
 /// Share of the window the dialog takes, and below `SMALL_WINDOW` the larger one
 const WINDOW_SHARE: f32 = 0.8;
 const SMALL_WINDOW_SHARE: f32 = 0.95;
@@ -25,14 +30,6 @@ impl HelpDialog {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self { focus_handle: cx.focus_handle() }
     }
-
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.key == "escape" || matches!(keystroke.key_char.as_deref(), Some("?" | "q")) {
-            cx.emit(ModalDismissed);
-            cx.stop_propagation();
-        }
-    }
 }
 
 impl Focusable for HelpDialog {
@@ -51,7 +48,7 @@ impl Render for HelpDialog {
         div()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
-            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(ModalDismissed)))
             .w(dialog_size.width)
             .h(dialog_size.height)
             .flex()

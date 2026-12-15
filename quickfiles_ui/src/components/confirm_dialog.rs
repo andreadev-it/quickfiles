@@ -1,11 +1,18 @@
 //! A modal that asks to confirm an action, with Yes and No.
 
-use gpui::{App, AppContext, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{App, AppContext, Context, EventEmitter, FocusHandle, Focusable, FontWeight, ParentElement, Render, SharedString, Styled, Window, actions, div, prelude::*, px};
 use crate::components::{AppRoot, ButtonVariant, ModalDismissed, OneShotHandler, button};
 use crate::structs::ThemeExtension;
 
 const KEY_CONTEXT: &str = "ConfirmDialog";
 const WIDTH: f32 = 420.0;
+
+actions!(confirm_dialog, [
+    /// Answers Yes
+    Confirm,
+    /// Answers No
+    Cancel,
+]);
 
 pub struct ConfirmDialog {
     title: SharedString,
@@ -38,15 +45,6 @@ impl ConfirmDialog {
         }
         cx.emit(ModalDismissed);
     }
-
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.unparse(cx.platform_info().os).as_str() {
-            "y" | "enter" => self.confirm(window, cx),
-            "n" | "escape" => cx.emit(ModalDismissed),
-            _ => return,
-        }
-        cx.stop_propagation();
-    }
 }
 
 impl Focusable for ConfirmDialog {
@@ -61,7 +59,8 @@ impl Render for ConfirmDialog {
         div()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
-            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+            .on_action(cx.listener(|_, _: &Cancel, _, cx| cx.emit(ModalDismissed)))
             .w(px(WIDTH))
             .flex()
             .flex_col()

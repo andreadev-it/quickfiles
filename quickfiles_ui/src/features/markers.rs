@@ -7,7 +7,7 @@ use crate::assets::is_user_icon;
 use crate::daemon;
 use crate::features::devices::{device_index, navigate_to_device};
 use crate::features::tabs::TabExtension;
-use crate::components::{AppRoot, Picker, PickerDelegate, highlighted_text, icon, icon_names, secondary_text};
+use crate::components::{AppRoot, OrderStrategy, Picker, PickerDelegate, highlighted_text, icon, icon_names, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::toasts::{ToastExtension, item_name};
 use crate::structs::{Marker, MarkerAdded, MarkerId, StateExtension, ThemeExtension, Toast};
@@ -163,8 +163,8 @@ impl PickerDelegate for IconPicker {
     }
 
     // The marker's icon first, then the others in alphabetical order
-    fn keeps_order(&self) -> bool {
-        true
+    fn order_strategy(&self) -> OrderStrategy {
+        OrderStrategy::PreserveWhenUnfiltered
     }
 
     fn render_item(&self, name: &String, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {

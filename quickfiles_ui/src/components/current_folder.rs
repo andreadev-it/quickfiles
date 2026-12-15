@@ -19,7 +19,7 @@ use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
 use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
-use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, SpecialKey, SpecialKeyPressed, TextInput, show_confirm_dialog, show_context_menu};
+use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, KeyNotUsed, TextInput, show_confirm_dialog, show_context_menu};
 
 actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker, GoToConfig]);
 
@@ -171,7 +171,7 @@ impl CurrentFolder {
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_search(cx);
         self.editing = None;
-        ShownFolder::show(self, Some(path), cx);
+        ShownFolder::show(self, Some(path), true, cx);
     }
 
     /// Whether the shown folder is the tab's one: while the previous folder is
@@ -801,12 +801,13 @@ impl CurrentFolder {
         cx.notify();
     }
 
-    fn on_rename_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
-        match key {
-            SpecialKey::Enter | SpecialKey::ShiftEnter => self.finish_rename(window, cx),
-            SpecialKey::Escape => self.cancel_editing(window, cx),
-            SpecialKey::Tab => self.rename_next(window, cx),
-            SpecialKey::ShiftTab => self.rename_prev(window, cx),
+    fn on_rename_key(&mut self, _: &Entity<TextInput>, KeyNotUsed(keystroke): &KeyNotUsed, window: &mut Window, cx: &mut Context<Self>) {
+        match keystroke.unparse(cx.platform_info().os).as_str() {
+            "enter" | "shift-enter" => self.finish_rename(window, cx),
+            "escape" => self.cancel_editing(window, cx),
+            "tab" => self.rename_next(window, cx),
+            "shift-tab" => self.rename_prev(window, cx),
+            _ => {}
         }
     }
 
@@ -858,11 +859,11 @@ impl CurrentFolder {
         cx.notify();
     }
 
-    fn on_create_key(&mut self, _: &Entity<TextInput>, SpecialKeyPressed(key): &SpecialKeyPressed, window: &mut Window, cx: &mut Context<Self>) {
-        match key {
-            SpecialKey::Enter | SpecialKey::ShiftEnter => self.finish_create(window, cx),
-            SpecialKey::Escape => self.cancel_editing(window, cx),
-            SpecialKey::Tab | SpecialKey::ShiftTab => {}
+    fn on_create_key(&mut self, _: &Entity<TextInput>, KeyNotUsed(keystroke): &KeyNotUsed, window: &mut Window, cx: &mut Context<Self>) {
+        match keystroke.unparse(cx.platform_info().os).as_str() {
+            "enter" | "shift-enter" => self.finish_create(window, cx),
+            "escape" => self.cancel_editing(window, cx),
+            _ => {}
         }
     }
 

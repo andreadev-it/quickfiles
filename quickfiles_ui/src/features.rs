@@ -11,6 +11,7 @@ pub mod columns;
 pub mod config;
 pub mod fuzzy;
 pub mod file_picker;
+pub mod folder_picker;
 pub mod themes;
 pub mod command_palette;
 pub mod help;

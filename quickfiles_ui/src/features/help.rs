@@ -123,6 +123,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         title: "Search and commands",
         bindings: &[
             (&["ctrl-p"], "Find a file in the subfolders"),
+            (&["ctrl-space"], "Go to a folder visited often"),
             (&["ctrl-shift-p"], "Command palette"),
             (&["?"], "This help"),
         ],

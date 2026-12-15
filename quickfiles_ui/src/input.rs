@@ -40,11 +40,15 @@ pub fn default_count() -> usize {
     1
 }
 
-/// Key context of text fields: inside it keystrokes reach the field, not the keymap.
+/// Key context of text fields: inside it keystrokes reach the field, not the
+/// keymap. The keys the field doesn't use are left to its owner (`KeyNotUsed`).
 pub const TEXT_INPUT_CONTEXT: &str = "TextInput";
-/// Key context around every modal: the keymap stays out, so that no action
-/// runs on the app behind it.
+/// Key context around every modal.
 pub const MODAL_CONTEXT: &str = "Modal";
+/// Marks a key context as a boundary: the keymap looks for bindings from the
+/// focused element outwards and stops there, `Global` included, so that keys
+/// pressed inside run no action of the app around it. Every modal is one.
+pub const BOUNDARY_CONTEXT: &str = "Boundary";
 
 const DEFAULT_KEYMAP_PATH: &str = "keymaps/default.json";
 const USER_KEYMAP_FILE: &str = "keymap.json";
@@ -77,7 +81,7 @@ pub fn init(cx: &mut App) {
         if STANDALONE_MODIFIERS.contains(&key.as_str()) {
             return;
         }
-        if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT) || context.contains(MODAL_CONTEXT)) {
+        if event.context_stack.iter().any(|context| context.contains(TEXT_INPUT_CONTEXT)) {
             return;
         }
         // Taken at each keystroke, since `reload_keymap` replaces it
@@ -125,6 +129,22 @@ pub fn keys_for_action(name: &str, window: &Window, cx: &App) -> Option<String> 
     keymap.keys_for(name, &contexts).map(|keys| keys.join(" "))
 }
 
+/// Runs the action bound to `keystroke` alone, without sequences or counts, in
+/// the contexts of the focused element. For the owners of a text field, which
+/// the keymap leaves alone: they look up here the keys the field doesn't use.
+/// Returns whether an action was found. Requires `init`.
+pub fn dispatch_key(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let keymap = cx.global::<GlobalKeymap>().0.clone();
+    let key = key_name(keystroke, cx.platform_info().os);
+    let context_stack = window.context_stack();
+    let contexts = active_contexts(&keymap, &context_stack);
+    let Some((name, args)) = keymap.action_for_key(&key, &contexts) else {
+        return false;
+    };
+    dispatch(name, args.cloned(), window, cx);
+    true
+}
+
 /// The binding's arguments, with "count" replaced by the typed one.
 fn action_params(args: Option<&serde_json::Value>, count: Option<usize>) -> Option<serde_json::Value> {
     let mut params = args.cloned();
@@ -158,7 +178,8 @@ fn key_name(keystroke: &Keystroke, os: OperatingSystem) -> String {
     }
 }
 
-/// Keymap contexts matching the focused element, innermost first, then the global one.
+/// Keymap contexts matching the focused element, innermost first, then the
+/// global one; inside a boundary, only those up to the boundary.
 fn active_contexts<'a>(keymap: &'a Keymap, stack: &[KeyContext]) -> Vec<&'a str> {
     let mut contexts = Vec::new();
     for key_context in stack.iter().rev() {
@@ -166,6 +187,9 @@ fn active_contexts<'a>(keymap: &'a Keymap, stack: &[KeyContext]) -> Vec<&'a str>
             if name != GLOBAL_CONTEXT && key_context.contains(name) && !contexts.contains(&name) {
                 contexts.push(name);
             }
+        }
+        if key_context.contains(BOUNDARY_CONTEXT) {
+            return contexts;
         }
     }
     contexts.push(GLOBAL_CONTEXT);
