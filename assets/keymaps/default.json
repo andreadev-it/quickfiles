@@ -1,7 +1,10 @@
 // Default quickfiles keymap.
 //
 // Bindings are grouped by key context: "Global" applies everywhere, the other
-// contexts only while the focused element is inside them.
+// contexts only while the focused element is inside them. Inside a picker or
+// a dialog only their own contexts apply, not "Global".
+// The pickers' query field types the keys it uses; the others run the
+// "Picker" bindings, which are single keys: no sequences, no counts.
 // Sequences are written with spaces between keys ("g t"). A count typed before
 // a binding ("5j") is passed to the action, which decides what it means.
 // Values starting with "operator::" wait for one more character ("m a").
@@ -89,5 +92,43 @@
         "e": "sidebar::EjectDevice",
         "J": "sidebar::MoveMarkerDown",
         "K": "sidebar::MoveMarkerUp"
+    },
+    "Picker": {
+        "down": "picker::SelectNext",
+        "ctrl-j": "picker::SelectNext",
+        "ctrl-n": "picker::SelectNext",
+        "tab": "picker::SelectNext",
+        "up": "picker::SelectPrev",
+        "ctrl-k": "picker::SelectPrev",
+        "ctrl-p": "picker::SelectPrev",
+        "shift-tab": "picker::SelectPrev",
+        "pagedown": "picker::SelectNextPage",
+        "pageup": "picker::SelectPrevPage",
+        "enter": "picker::Confirm",
+        "shift-enter": "picker::Confirm",
+        "escape": "picker::Dismiss"
+    },
+    "ContextMenu": {
+        "j": "context_menu::SelectNext",
+        "down": "context_menu::SelectNext",
+        "k": "context_menu::SelectPrev",
+        "up": "context_menu::SelectPrev",
+        "enter": "context_menu::Confirm",
+        "escape": "context_menu::Dismiss"
+    },
+    "ConfirmDialog": {
+        "y": "confirm_dialog::Confirm",
+        "enter": "confirm_dialog::Confirm",
+        "n": "confirm_dialog::Cancel",
+        "escape": "confirm_dialog::Cancel"
+    },
+    "HelpDialog": {
+        "escape": "help_dialog::Close",
+        "?": "help_dialog::Close",
+        "q": "help_dialog::Close"
+    },
+    "OperationsPopup": {
+        "escape": "operations_popup::Close",
+        "q": "operations_popup::Close"
     }
 }

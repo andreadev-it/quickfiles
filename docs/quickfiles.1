@@ -1,4 +1,4 @@
-.TH QUICKFILES 1 "2026-12-11" "quickfiles 0.4.1" "User Commands"
+.TH QUICKFILES 1 "2026-12-15" "quickfiles 0.4.1" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
@@ -487,10 +487,10 @@ is the first one.
 .PP
 Inside a picker:
 .TP 16
-.BR down ", " ctrl\-j ", " ctrl\-n
+.BR down ", " ctrl\-j ", " ctrl\-n ", " tab
 Next result.
 .TP
-.BR up ", " ctrl\-k ", " ctrl\-p
+.BR up ", " ctrl\-k ", " ctrl\-p ", " shift\-tab
 Previous result.
 .TP
 .BR pagedown ", " pageup
@@ -629,9 +629,23 @@ The bindings are grouped by context:
 .B Global
 applies everywhere,
 .B CurrentFolder
-only while the list of files has the focus, and
+only while the list of files has the focus,
 .B Sidebar
 only while the sidebar has it.
+.BR Picker ,
+.BR ContextMenu ,
+.BR ConfirmDialog ,
+.B HelpDialog
+and
+.B OperationsPopup
+hold the keys of the pickers, the right\-click menu, the confirmation
+dialogs, the help and the list of operations; while a picker, a menu or a
+dialog is open,
+.B Global
+does not apply.
+In a picker, the keys that type text always go to the search field, and the
+.B Picker
+bindings take single keys only, without sequences or counts.
 Keys are written like
 .BR a ,
 .BR G ,

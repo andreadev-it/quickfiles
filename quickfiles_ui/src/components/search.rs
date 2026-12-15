@@ -1,6 +1,6 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::*, rems};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*, rems};
 use crate::features::filter::SearchQuery;
-use crate::components::{SpecialKey, SpecialKeyPressed, TextChanged, TextInput, button};
+use crate::components::{KeyNotUsed, TextChanged, TextInput, button};
 
 pub struct SearchChanged(pub SearchQuery);
 
@@ -44,29 +44,29 @@ impl Search {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&input, |this, _, _: &TextChanged, cx| this.emit_changed(cx)).detach();
-        cx.subscribe_in(&input, window, |this, _, SpecialKeyPressed(key), window, cx| match key {
-            SpecialKey::Enter | SpecialKey::ShiftEnter => cx.emit(SearchConfirmed),
-            SpecialKey::Escape => cx.emit(SearchDismissed),
-            SpecialKey::Tab if this.replace_input.is_none() => cx.emit(EnterFolderRequested),
-            SpecialKey::ShiftTab if this.replace_input.is_none() => cx.emit(ParentFolderRequested),
-            SpecialKey::Tab | SpecialKey::ShiftTab => this.focus_replace(window, cx),
+        cx.subscribe_in(&input, window, |this, _, KeyNotUsed(keystroke), window, cx| {
+            match keystroke.unparse(cx.platform_info().os).as_str() {
+                "enter" | "shift-enter" => cx.emit(SearchConfirmed),
+                "escape" => cx.emit(SearchDismissed),
+                "tab" if this.replace_input.is_none() => cx.emit(EnterFolderRequested),
+                "shift-tab" if this.replace_input.is_none() => cx.emit(ParentFolderRequested),
+                "tab" | "shift-tab" => this.focus_replace(window, cx),
+                key => this.on_shared_key(key, window, cx),
+            }
         }).detach();
         Self { input, replace_input: None }
     }
 
-    // The text input leaves alone the keys with ctrl, so they reach here
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.unparse(cx.platform_info().os).as_str() {
-            "ctrl-r" => Self::toggle_regex(cx),
-            "ctrl-h" => {
-                self.toggle_replace(window, cx);
-                cx.stop_propagation();
-                return;
+    /// The keys that work the same in the search and in the replacement.
+    fn on_shared_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            "ctrl-r" => {
+                Self::toggle_regex(cx);
+                self.emit_changed(cx);
             }
-            _ => return,
+            "ctrl-h" => self.toggle_replace(window, cx),
+            _ => {}
         }
-        cx.stop_propagation();
-        self.emit_changed(cx);
     }
 
     fn toggle_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -74,13 +74,16 @@ impl Search {
             window.focus(&self.input.focus_handle(cx), cx);
         } else {
             let replace_input = cx.new(|cx| TextInput::new("", cx));
-            cx.subscribe_in(&replace_input, window, |this, input, SpecialKeyPressed(key), window, cx| match key {
-                SpecialKey::Enter | SpecialKey::ShiftEnter => {
-                    let replacement = input.read(cx).text().to_string();
-                    cx.emit(ReplaceRequested { replacement, all: *key == SpecialKey::ShiftEnter });
+            cx.subscribe_in(&replace_input, window, |this, input, KeyNotUsed(keystroke), window, cx| {
+                match keystroke.unparse(cx.platform_info().os).as_str() {
+                    key @ ("enter" | "shift-enter") => {
+                        let replacement = input.read(cx).text().to_string();
+                        cx.emit(ReplaceRequested { replacement, all: key == "shift-enter" });
+                    }
+                    "escape" => cx.emit(SearchDismissed),
+                    "tab" | "shift-tab" => window.focus(&this.input.focus_handle(cx), cx),
+                    key => this.on_shared_key(key, window, cx),
                 }
-                SpecialKey::Escape => cx.emit(SearchDismissed),
-                SpecialKey::Tab | SpecialKey::ShiftTab => window.focus(&this.input.focus_handle(cx), cx),
             }).detach();
             window.focus(&replace_input.focus_handle(cx), cx);
             self.replace_input = Some(replace_input);
@@ -140,7 +143,6 @@ impl Render for Search {
             );
 
         div()
-            .on_key_down(cx.listener(Self::key_down))
             .flex()
             .flex_col()
             .child(search_row)

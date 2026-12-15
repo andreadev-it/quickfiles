@@ -2,13 +2,24 @@
 //! element the menu was opened from, as if its keys were pressed there: the
 //! menu only offers what the keyboard can already do, and shows its keys.
 
-use gpui::{Action, App, AppContext, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{Action, App, AppContext, Context, EventEmitter, FocusHandle, Focusable, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, actions, div, prelude::*, px};
 use crate::components::{AppRoot, ModalDismissed, secondary_text};
 use crate::input::keys_for_action;
 use crate::structs::ThemeExtension;
 
 const KEY_CONTEXT: &str = "ContextMenu";
 const MIN_WIDTH: f32 = 160.0;
+
+actions!(context_menu, [
+    /// Moves to the next entry
+    SelectNext,
+    /// Moves to the previous entry
+    SelectPrev,
+    /// Runs the entry under the cursor
+    Confirm,
+    /// Closes the menu
+    Dismiss,
+]);
 
 struct Entry {
     label: SharedString,
@@ -48,20 +59,10 @@ impl ContextMenu {
         cx.notify();
     }
 
-    /// The menu is a modal: the keymap stays out, so its keys are handled here.
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.unparse(cx.platform_info().os).as_str() {
-            "down" | "j" => self.select_by_offset(1, cx),
-            "up" | "k" => self.select_by_offset(-1, cx),
-            "enter" => {
-                if let Some(index) = self.selected {
-                    self.run(index, window, cx);
-                }
-            }
-            "escape" => cx.emit(ModalDismissed),
-            _ => return,
+    fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected {
+            self.run(index, window, cx);
         }
-        cx.stop_propagation();
     }
 }
 
@@ -100,7 +101,10 @@ impl Render for ContextMenu {
         div()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
-            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select_by_offset(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.select_by_offset(-1, cx)))
+            .on_action(cx.listener(Self::confirm))
+            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(ModalDismissed)))
             .min_w(px(MIN_WIDTH))
             .flex()
             .flex_col()

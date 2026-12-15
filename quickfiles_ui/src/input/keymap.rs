@@ -122,6 +122,15 @@ impl Keymap {
         })
     }
 
+    /// The action bound to `key` alone in the first of `contexts` that binds
+    /// it, with its arguments. Operators and sequences are left out.
+    pub fn action_for_key(&self, key: &str, contexts: &[&str]) -> Option<(&str, Option<&Value>)> {
+        self.bindings_for(contexts).into_iter().find_map(|binding| match &binding.target {
+            Target::Action { name, args } if binding.keys == [key] => Some((name.as_str(), args.as_ref())),
+            _ => None,
+        })
+    }
+
     /// Bindings of the given contexts, in the same order.
     pub fn bindings_for(&self, contexts: &[&str]) -> Vec<&Binding> {
         contexts
@@ -204,6 +213,19 @@ mod tests {
         assert_eq!(keymap.keys_for("a::Down", &["Outer"]), Some(&["g".to_string(), "d".to_string()][..]));
         assert_eq!(keymap.keys_for("a::Up", &["Inner", "Outer"]), Some(&["u".to_string()][..]));
         assert_eq!(keymap.keys_for("a::Left", &["Inner", "Outer"]), None);
+    }
+
+    #[test]
+    fn finds_the_action_of_a_single_key() {
+        let keymap = Keymap::parse(&[r#"{
+            "Inner": { "down": "a::Down", "g g": "a::Top", "m": "operator::AddMarker" },
+            "Outer": { "down": "a::Other", "up": ["a::Up", { "count": 2 }] }
+        }"#], any_action).unwrap();
+        assert_eq!(keymap.action_for_key("down", &["Inner", "Outer"]), Some(("a::Down", None)));
+        let count = serde_json::json!({ "count": 2 });
+        assert_eq!(keymap.action_for_key("up", &["Inner", "Outer"]), Some(("a::Up", Some(&count))));
+        assert_eq!(keymap.action_for_key("g", &["Inner", "Outer"]), None);
+        assert_eq!(keymap.action_for_key("m", &["Inner", "Outer"]), None);
     }
 
     #[test]

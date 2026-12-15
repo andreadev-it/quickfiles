@@ -11,12 +11,28 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use gpui::{AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyDownEvent, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
+use gpui::{AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list};
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::{ModalDismissed, SpecialKey, SpecialKeyPressed, TextChanged, TextInput, spinner};
+use crate::components::{KeyNotUsed, ModalDismissed, TextChanged, TextInput, spinner};
 use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, all_in_order, fuzzy_match};
+use crate::input;
 
 pub const KEY_CONTEXT: &str = "Picker";
+
+actions!(picker, [
+    /// Moves the cursor to the next result
+    SelectNext,
+    /// Moves the cursor to the previous result
+    SelectPrev,
+    /// Moves the cursor a page of results forward
+    SelectNextPage,
+    /// Moves the cursor a page of results back
+    SelectPrevPage,
+    /// Chooses the result under the cursor
+    Confirm,
+    /// Closes the picker without choosing
+    Dismiss,
+]);
 
 /// Rows kept after matching: nobody scrolls further, and fewer rows match faster.
 const MAX_SHOWN: usize = 1000;
@@ -88,11 +104,9 @@ impl<D: PickerDelegate> Picker<D> {
     pub fn new(delegate: D, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&query, |this, _, _: &TextChanged, cx| this.update_matches(true, cx)).detach();
-        cx.subscribe_in(&query, window, |this, _, SpecialKeyPressed(key), window, cx| match key {
-            SpecialKey::Enter | SpecialKey::ShiftEnter => this.confirm(window, cx),
-            SpecialKey::Escape => cx.emit(ModalDismissed),
-            SpecialKey::Tab => this.move_selection(1, cx),
-            SpecialKey::ShiftTab => this.move_selection(-1, cx),
+        // The query has the focus: the picker's keys are those it doesn't use
+        cx.subscribe_in(&query, window, |_, _, KeyNotUsed(keystroke), window, cx| {
+            input::dispatch_key(keystroke, window, cx);
         }).detach();
         Self {
             delegate,
@@ -217,19 +231,6 @@ impl<D: PickerDelegate> Picker<D> {
         cx.emit(ModalDismissed);
     }
 
-    // The text input leaves alone the arrows and the keys with ctrl, so they reach here
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let rows = match event.keystroke.unparse(cx.platform_info().os).as_str() {
-            "up" | "ctrl-p" | "ctrl-k" => -1,
-            "down" | "ctrl-n" | "ctrl-j" => 1,
-            "pageup" => -(PAGE_ROWS as isize),
-            "pagedown" => PAGE_ROWS as isize,
-            _ => return,
-        };
-        self.move_selection(rows, cx);
-        cx.stop_propagation();
-    }
-
     fn render_rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = *cx.theme();
         range
@@ -289,7 +290,12 @@ impl<D: PickerDelegate> Render for Picker<D> {
 
         div()
             .key_context(KEY_CONTEXT)
-            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_selection(-1, cx)))
+            .on_action(cx.listener(|this, _: &SelectNextPage, _, cx| this.move_selection(PAGE_ROWS as isize, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrevPage, _, cx| this.move_selection(-(PAGE_ROWS as isize), cx)))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(ModalDismissed)))
             .w(px(WIDTH))
             .flex()
             .flex_col()
