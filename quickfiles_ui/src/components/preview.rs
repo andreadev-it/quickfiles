@@ -84,7 +84,7 @@ impl Preview {
             });
         }));
         let folder = item.filter(QuickItem::is_dir).map(|item| item.path);
-        ShownFolder::show(self, folder, cx);
+        ShownFolder::show(self, folder, false, cx);
     }
 
     fn clear_thumbnail(&mut self, cx: &mut App) {

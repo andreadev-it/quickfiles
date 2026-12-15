@@ -10,7 +10,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use quickfiles_core::paths::data_dir;
 use gpui::{Action, AnyElement, App, AppContext, Entity, FocusHandle, IntoElement, ParentElement, SharedString, Styled, Window, actions, div};
-use crate::components::{Picker, PickerDelegate, highlighted_text, secondary_text};
+use crate::components::{OrderStrategy, Picker, PickerDelegate, highlighted_text, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::input::keys_for_action;
 use crate::structs::ThemeExtension;
@@ -46,8 +46,8 @@ impl PickerDelegate for CommandPalette {
         command.label.clone()
     }
 
-    fn keeps_order(&self) -> bool {
-        true
+    fn order_strategy(&self) -> OrderStrategy {
+        OrderStrategy::PreserveWhenUnfiltered
     }
 
     fn render_item(&self, command: &Command, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {

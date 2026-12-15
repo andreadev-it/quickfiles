@@ -16,6 +16,7 @@ A graphical file manager driven by the keyboard, with vim-style keys, counts and
 - **Bulk rename**: find and replace in the names of the filtered items, with regex groups.
 - **Markers**: remember a folder under a letter (`m a`) and jump back to it (`' a`), kept between runs.
 - **Fuzzy pickers** for files, markers, themes, and a command palette with every action.
+- **Jump to frequent folders** like zoxide: `ctrl-space` lists the folders you visit most often and most recently.
 - **Configurable**: settings, key bindings and color themes in JSON files.
 - **Shell integration**: on exit it prints the folder it was left in, so `cd "$(quickfiles)"` follows it.
 - File operations, folder watching and thumbnails run in a background daemon, so the interface never waits on the disk.
@@ -125,6 +126,7 @@ cd "$(quickfiles)"      # changes the shell's folder to the one left open
 | `/` | Filter; `ctrl-h` in the filter for find and replace |
 | `m` *letter* / `M` / `'` *letter* | Set a marker / set one without a letter / go to a marker |
 | `ctrl-p` | Find a file in the subfolders |
+| `ctrl-space` | Go to a folder visited often |
 | `ctrl-t` `ctrl-w` `gt` `gT` | New tab, close tab, next and previous tab |
 | `z h` `ctrl-b` | Show hidden files, show the sidebar |
 | `ctrl-h` `ctrl-l` | Focus the sidebar, back to the files |

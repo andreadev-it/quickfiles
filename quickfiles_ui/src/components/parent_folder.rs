@@ -52,7 +52,7 @@ impl ParentFolder {
 
     fn on_path_changed(&mut self, cx: &mut Context<Self>) {
         let parent = self.tab.read(cx).path().parent().map(|parent| parent.to_path_buf());
-        ShownFolder::show(self, parent, cx);
+        ShownFolder::show(self, parent, false, cx);
         // The parent may be the same, with another current folder in it
         self.rebuild_items(cx);
     }

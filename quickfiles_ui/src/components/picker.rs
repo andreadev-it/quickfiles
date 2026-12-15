@@ -4,18 +4,18 @@
 //! The picker owns what every picker shares: the query, the fuzzy matching
 //! (on a background thread), the current row, the keyboard and the layout.
 //! What changes from one picker to another goes in its `PickerDelegate`:
-//! the kind of items, the text they are matched by, how a row looks and
-//! what choosing an item does. The items are added with `add_items`, also
+//! the kind of items, the text they are matched by, how a row looks, what
+//! choosing an item does and what else can be done to it. The items are added with `add_items`, also
 //! a few at a time while they keep arriving (like the files a daemon is
 //! still looking for): the matches follow them, and the search works meanwhile.
 
 use std::ops::Range;
 use std::sync::Arc;
-use gpui::{AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list};
+use gpui::{Action, AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, ParentElement, Render, ScrollStrategy, SharedString, StyledText, Task, UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list};
 use crate::structs::{Theme, ThemeExtension};
-use crate::components::{KeyNotUsed, ModalDismissed, TextChanged, TextInput, spinner};
-use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, Utf32String, all_in_order, fuzzy_match};
-use crate::input;
+use crate::components::{KeyHint, KeyNotUsed, ModalDismissed, TextChanged, TextInput, spinner};
+use crate::features::fuzzy::{FuzzyMatch, FuzzyResults, MatchOn, Utf32String, find_matches};
+use crate::input::{self, keys_for_action};
 
 pub const KEY_CONTEXT: &str = "Picker";
 
@@ -53,15 +53,25 @@ pub trait PickerDelegate: Sized + 'static {
     /// The text the query is matched against.
     fn match_text(&self, item: &Self::Item) -> String;
 
-    /// Whether the texts are paths: matches right after a separator are preferred.
-    fn matches_paths(&self) -> bool {
-        false
+    /// How the query is matched against `match_text`.
+    fn match_on(&self) -> MatchOn {
+        MatchOn::Text
     }
 
-    /// Whether an empty query shows the items in the order they were added,
-    /// instead of the shortest texts first.
-    fn keeps_order(&self) -> bool {
-        false
+    /// The order of the matches.
+    fn order_strategy(&self) -> OrderStrategy {
+        OrderStrategy::BestMatch
+    }
+
+    /// Its own key context, inside "Picker", where its `actions` are bound.
+    fn key_context(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// What can be done to the item under the cursor besides choosing it,
+    /// shown under the list with their keys.
+    fn actions(&self) -> Vec<PickerAction<Self>> {
+        Vec::new()
     }
 
     /// The content of a row. `item_match.positions` are the indices of the
@@ -71,6 +81,37 @@ pub trait PickerDelegate: Sized + 'static {
 
     /// The user chose `item`. The picker is dismissed right after.
     fn confirm(&mut self, item: &Self::Item, window: &mut Window, cx: &mut App);
+}
+
+/// The order of the matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderStrategy {
+    /// The best match first; with nothing typed, the shortest texts first
+    BestMatch,
+    /// The order the items were added in until something is typed, then the best match first
+    PreserveWhenUnfiltered,
+    /// Always the order the items were added in: the query only filters them
+    Preserve,
+}
+
+/// An action of a picker on the item under the cursor, like forgetting it.
+pub struct PickerAction<D: PickerDelegate> {
+    /// Shown with its keys under the list
+    pub label: &'static str,
+    /// Bound in the delegate's key context
+    pub action: Box<dyn Action>,
+    pub run: fn(&mut D, &D::Item, &mut Window, &mut App) -> AfterAction,
+}
+
+/// What the picker does after one of its actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterAction {
+    /// It closes, as after choosing an item
+    Close,
+    /// The item leaves the list, and the picker stays open
+    RemoveItem,
+    /// Nothing changes
+    Stay,
 }
 
 pub struct Picker<D: PickerDelegate> {
@@ -180,16 +221,16 @@ impl<D: PickerDelegate> Picker<D> {
         self.match_again = false;
         let query = self.query.read(cx).text().to_string();
         let chunks = self.haystacks.clone();
-        let paths = self.delegate.matches_paths();
-        let in_order = self.delegate.keeps_order() && query.trim().is_empty();
+        let match_on = self.delegate.match_on();
+        let keep_order = match self.delegate.order_strategy() {
+            OrderStrategy::BestMatch => false,
+            OrderStrategy::PreserveWhenUnfiltered => query.trim().is_empty(),
+            OrderStrategy::Preserve => true,
+        };
         self.matching = Some(cx.spawn(async move |this, cx| {
             let results = cx.background_spawn(async move {
                 let haystacks: Vec<&Utf32String> = chunks.iter().flat_map(|chunk| chunk.iter()).collect();
-                if in_order {
-                    all_in_order(haystacks.len(), MAX_SHOWN)
-                } else {
-                    fuzzy_match(&query, &haystacks, MAX_SHOWN, paths)
-                }
+                find_matches(&query, &haystacks, MAX_SHOWN, match_on, keep_order)
             }).await;
             let _ = this.update(cx, |this, cx| {
                 this.matching = None;
@@ -229,6 +270,77 @@ impl<D: PickerDelegate> Picker<D> {
         };
         self.delegate.confirm(item, window, cx);
         cx.emit(ModalDismissed);
+    }
+
+    /// Runs the delegate's action `index` on the item under the cursor.
+    fn run_action(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.delegate.actions().into_iter().nth(index) else { return };
+        let row = self.selected;
+        let Some(item) = self.results.matches.get(row).and_then(|m| self.items.get(m.index)) else {
+            return;
+        };
+        match (action.run)(&mut self.delegate, item, window, cx) {
+            AfterAction::Close => cx.emit(ModalDismissed),
+            AfterAction::RemoveItem => self.remove_row(row, cx),
+            AfterAction::Stay => {}
+        }
+    }
+
+    /// Takes the item of `row` out of the list, keeping the cursor on the same row.
+    fn remove_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(removed) = self.results.matches.get(row).map(|m| m.index) else { return };
+        self.items.remove(removed);
+        let texts: Vec<Utf32String> = self.haystacks
+            .iter()
+            .flat_map(|chunk| chunk.iter())
+            .enumerate()
+            .filter(|(index, _)| *index != removed)
+            .map(|(_, text)| text.clone())
+            .collect();
+        self.haystacks = vec![Arc::new(texts)];
+        self.results.matches.remove(row);
+        for item_match in &mut self.results.matches {
+            if item_match.index > removed {
+                item_match.index -= 1;
+            }
+        }
+        self.results.total = self.results.total.saturating_sub(1);
+        self.selected = row.min(self.results.matches.len().saturating_sub(1));
+        // A match still running counts the item: it starts again without it
+        if self.matching.take().is_some() {
+            self.update_matches(false, cx);
+        }
+        cx.notify();
+    }
+
+    /// The delegate's actions with their keys, under the list.
+    fn render_actions(actions: &[PickerAction<D>], window: &Window, cx: &App) -> Option<Div> {
+        if actions.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let hints = actions.iter().map(|action| {
+            // Unbound, the action can't run: it isn't shown
+            let keys = keys_for_action(action.action.name(), window, cx)?;
+            Some(div().flex().flex_row().items_center().gap_1().child(KeyHint::new(keys, true)).child(action.label))
+        });
+        let hints: Vec<Div> = hints.flatten().collect();
+        if hints.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap_3()
+                .px_2()
+                .py_1()
+                .border_t_1()
+                .border_color(theme.border)
+                .text_color(theme.text_muted)
+                .children(hints)
+        )
     }
 
     fn render_rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -282,8 +394,10 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
 }
 
 impl<D: PickerDelegate> Render for Picker<D> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
+        let actions = self.delegate.actions();
+        let action_hints = Self::render_actions(&actions, window, cx);
         // A uniform list takes no height from its content
         let list_height = ROW_HEIGHT * self.results.matches.len().min(MAX_LIST_ROWS) as f32;
         let count = (!self.items.is_empty()).then(|| format!("{}/{}", self.results.total, self.items.len()));
@@ -296,6 +410,16 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .on_action(cx.listener(|this, _: &SelectPrevPage, _, cx| this.move_selection(-(PAGE_ROWS as isize), cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(ModalDismissed)))
+            .map(|mut el| {
+                let picker = cx.entity().downgrade();
+                for (index, action) in actions.iter().enumerate() {
+                    let picker = picker.clone();
+                    el = el.on_boxed_action(action.action.as_ref(), move |_, window, cx| {
+                        let _ = picker.update(cx, |picker, cx| picker.run_action(index, window, cx));
+                    });
+                }
+                el
+            })
             .w(px(WIDTH))
             .flex()
             .flex_col()
@@ -315,7 +439,13 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(div().flex_none().font_weight(FontWeight::BOLD).child(self.delegate.title()))
-                    .child(div().flex_1().child(self.query.clone()))
+                    // The delegate's keys come from its context: the query has the focus
+                    .child(
+                        div()
+                            .flex_1()
+                            .when_some(self.delegate.key_context(), |el, context| el.key_context(context))
+                            .child(self.query.clone())
+                    )
                     // The search already works on the items found so far
                     .when(self.loading, |el| el.child(spinner("picker-loading")))
                     .children(count.map(|count| div().flex_none().text_color(theme.text_muted).child(count)))
@@ -335,6 +465,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .text_color(theme.warning)
                     .child(note)
             }))
+            .children(action_hints)
     }
 }
 

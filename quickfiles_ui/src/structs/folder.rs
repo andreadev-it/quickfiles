@@ -68,24 +68,25 @@ impl Folder {
 }
 
 /// Reads the folder at `path`: it starts as `Loading`, and emits `Loaded`
-/// when the content arrives from the daemon.
-pub fn load_folder(path: PathBuf, cx: &mut App) -> Entity<Folder> {
+/// when the content arrives from the daemon. `is_navigation` when the user
+/// went there, which counts it among the frequent folders.
+pub fn load_folder(path: PathBuf, is_navigation: bool, cx: &mut App) -> Entity<Folder> {
     let folder = cx.new(|_| Folder { path, content: FolderContent::Loading });
-    request_content(&folder, cx).detach();
+    request_content(&folder, is_navigation, cx).detach();
     folder
 }
 
 /// Reads the folder again, keeping the current content until the new one
 /// arrives; then it emits `Changed` and the task ends.
 pub fn reload_folder(folder: &Entity<Folder>, cx: &mut App) -> Task<()> {
-    request_content(folder, cx)
+    request_content(folder, false, cx)
 }
 
-fn request_content(folder: &Entity<Folder>, cx: &mut App) -> Task<()> {
+fn request_content(folder: &Entity<Folder>, is_navigation: bool, cx: &mut App) -> Task<()> {
     let path = folder.read(cx).path.clone();
     let folder = folder.downgrade();
     cx.spawn(async move |cx| {
-        let result = daemon::list_dir(path, cx).await;
+        let result = daemon::list_dir(path, is_navigation, cx).await;
         // The folder is gone if no panel shows it anymore
         let _ = folder.update(cx, |folder, cx| folder.set_content(result, cx));
     })
@@ -124,7 +125,8 @@ impl ShownFolder {
     }
 
     /// Shows the folder at `path` in `panel`, or none at once.
-    pub fn show<T: FolderPanel>(panel: &mut T, path: Option<PathBuf>, cx: &mut Context<T>) {
+    /// `is_navigation` when the user went there (see `load_folder`).
+    pub fn show<T: FolderPanel>(panel: &mut T, path: Option<PathBuf>, is_navigation: bool, cx: &mut Context<T>) {
         let this = panel.shown_folder();
         let Some(path) = path else {
             this.incoming = None;
@@ -141,7 +143,7 @@ impl ShownFolder {
             return;
         }
 
-        let folder = load_folder(path, cx);
+        let folder = load_folder(path, is_navigation, cx);
         let subscription = cx.subscribe(&folder, Self::on_folder_event::<T>);
         let deadline = cx.spawn(async move |panel, cx| {
             cx.background_executor().timer(MAX_STALE_TIME).await;

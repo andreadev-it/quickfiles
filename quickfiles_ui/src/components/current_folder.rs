@@ -171,7 +171,7 @@ impl CurrentFolder {
     pub fn on_path_changed(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_search(cx);
         self.editing = None;
-        ShownFolder::show(self, Some(path), cx);
+        ShownFolder::show(self, Some(path), true, cx);
     }
 
     /// Whether the shown folder is the tab's one: while the previous folder is

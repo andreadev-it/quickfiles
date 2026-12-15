@@ -2,6 +2,7 @@
 pub mod config;
 pub mod devices;
 pub mod files;
+pub mod frecency;
 pub mod json;
 pub mod logging;
 pub mod paths;

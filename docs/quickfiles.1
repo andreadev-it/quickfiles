@@ -470,6 +470,15 @@ consecutive, narrows the results.
 Files: the files and folders under the tab's folder.
 Choosing one opens its folder with the item highlighted.
 .TP
+.B ctrl\-space
+Folders you visited, those you go to most often and most recently first.
+A folder counts once you stay in it for a second.
+As with zoxide, the words you type must appear in the folder's path in the
+same order, and the last one in the folder's own name:
+.B proj src
+finds
+.IR \(ti/projects/quickfiles/src .
+.TP
 .B ctrl\-m
 Markers, by folder name; the full path is shown next to it.
 .TP
@@ -501,6 +510,9 @@ Chooses the result.
 .TP
 .B escape
 Closes the picker.
+.TP
+.B shift\-delete
+In the folders picker, removes the folder from the list.
 .SH CONFIGURATION
 The configuration is
 .B config.json

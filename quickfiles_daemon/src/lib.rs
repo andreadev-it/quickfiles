@@ -2,5 +2,6 @@
 pub mod handlers;
 mod jobs;
 mod server;
+mod visits;
 
 pub use server::run;

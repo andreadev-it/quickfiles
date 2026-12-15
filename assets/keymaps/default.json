@@ -14,6 +14,7 @@
     "Global": {
         "ctrl-t": "quickfiles::AddTab",
         "ctrl-p": "quickfiles::OpenFilePicker",
+        "ctrl-space": "quickfiles::OpenFolderPicker",
         "ctrl-shift-p": "quickfiles::OpenCommandPalette",
         ":": "quickfiles::OpenCommandPalette",
         "?": "quickfiles::OpenHelp",
@@ -107,6 +108,9 @@
         "enter": "picker::Confirm",
         "shift-enter": "picker::Confirm",
         "escape": "picker::Dismiss"
+    },
+    "FolderPicker": {
+        "shift-delete": "folder_picker::Forget"
     },
     "ContextMenu": {
         "j": "context_menu::SelectNext",

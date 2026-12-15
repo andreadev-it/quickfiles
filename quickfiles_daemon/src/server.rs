@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::{self, BufReader, ErrorKind};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
@@ -8,8 +9,9 @@ use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name,
 use quickfiles_core::{devices, paths};
 use quickfiles_core::protocol::{AppEvent, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
-use crate::handlers;
+use crate::handlers::{self, ClientVisits};
 use crate::jobs::Jobs;
+use crate::visits::Visits;
 
 // In development a rebuilt UI must not find the old daemon still running
 const IDLE_TIMEOUT: Duration = if cfg!(debug_assertions) {
@@ -24,6 +26,8 @@ const ACCEPT_INTERVAL: Duration = Duration::from_millis(200);
 /// Many small files change the jobs very often: the clients hear of their progress at most
 /// this often, and of a job starting or ending at once
 const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
+/// In the data folder: the folders the users go to, for the frequent folders
+const VISITS_FILE: &str = "frequent_folders";
 
 /// Answers the clients until it has been idle for a while (a minute in release): no client
 /// connected and no request still being answered, like file operations left by a client that
@@ -31,15 +35,20 @@ const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 /// In clean mode it removes the clean folder when it stops.
 pub fn run() -> io::Result<()> {
     if paths::clean_root().is_some() {
-        let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true);
+        let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true, visits_file());
         paths::remove_clean_root();
         return result;
     }
-    serve(socket_name()?, IDLE_TIMEOUT, true)
+    serve(socket_name()?, IDLE_TIMEOUT, true, visits_file())
 }
 
-/// Tells every client when the disks change, if `watch_devices`.
-fn serve(name: Name<'static>, idle_timeout: Duration, watch_devices: bool) -> io::Result<()> {
+fn visits_file() -> Option<PathBuf> {
+    paths::data_dir().map(|dir| dir.join(VISITS_FILE))
+}
+
+/// Tells every client when the disks change, if `watch_devices`. The folders
+/// visited are kept in `visits_file`, or only in memory without one.
+fn serve(name: Name<'static>, idle_timeout: Duration, watch_devices: bool, visits_file: Option<PathBuf>) -> io::Result<()> {
     let listener = match ListenerOptions::new().name(name.clone()).create_sync() {
         Err(e) if e.kind() == ErrorKind::AddrInUse => {
             if Stream::connect(name.clone()).is_ok() {
@@ -54,7 +63,7 @@ fn serve(name: Name<'static>, idle_timeout: Duration, watch_devices: bool) -> io
     // Polling the listener lets the loop also notice when it has been idle long enough
     listener.set_nonblocking(ListenerNonblockingMode::Accept)?;
 
-    let shared = Arc::new(Shared::default());
+    let shared = Arc::new(Shared { visits: Visits::new(visits_file), ..Shared::default() });
     let broadcaster = {
         let shared = shared.clone();
         thread::spawn(move || broadcast_jobs(&shared))
@@ -98,6 +107,7 @@ struct Shared {
     /// Where to send the jobs to each client connected
     clients: Mutex<HashMap<u64, Arc<Mutex<SendHalf>>>>,
     next_client: AtomicU64,
+    visits: Visits,
 }
 
 impl Shared {
@@ -170,6 +180,7 @@ fn serve_client(stream: Stream, shared: &Arc<Shared>) {
     let client = shared.add_client(writer.clone());
     answer_requests(BufReader::new(receiver), &writer, client, shared);
     shared.remove_client(client);
+    shared.visits.client_left(client);
 }
 
 fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>>, client: u64, shared: &Arc<Shared>) {
@@ -206,11 +217,11 @@ fn answer_requests(mut reader: BufReader<RecvHalf>, writer: &Arc<Mutex<SendHalf>
                     }
                     sent
                 };
-                handlers::handle(request, &LocalFs, &shared.jobs, &respond);
+                handlers::handle(request, &LocalFs, &shared.jobs, ClientVisits { visits: &shared.visits, client }, &respond);
                 lock(&running).remove(&id);
                 drop(guard);
             });
-        } else if !handlers::handle(request, &LocalFs, &shared.jobs, &|response| answer(writer, response)) {
+        } else if !handlers::handle(request, &LocalFs, &shared.jobs, ClientVisits { visits: &shared.visits, client }, &|response| answer(writer, response)) {
             return;
         }
     }
@@ -271,14 +282,14 @@ mod tests {
         let name = test_name("list-dir");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(300), false))
+            thread::spawn(move || serve(name, Duration::from_millis(300), false, None))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("child")).unwrap();
 
         let stream = connect(&name);
-        send(&mut &stream, &Request::ListDir { id: 3, path: folder.clone() }).unwrap();
+        send(&mut &stream, &Request::ListDir { id: 3, path: folder.clone(), is_navigation: false }).unwrap();
         let Response::ListDir { id, result } = receive_answer(&stream) else {
             panic!("expected a ListDir response");
         };
@@ -314,7 +325,7 @@ mod tests {
         let name = test_name("file-ops");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(500), false))
+            thread::spawn(move || serve(name, Duration::from_millis(500), false, None))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-ops-{}", std::process::id()));
@@ -347,7 +358,7 @@ mod tests {
         let name = test_name("jobs");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(500), false))
+            thread::spawn(move || serve(name, Duration::from_millis(500), false, None))
         };
 
         let folder = std::env::temp_dir().join(format!("quickfiles-test-jobs-{}", std::process::id()));
@@ -396,7 +407,7 @@ mod tests {
         let name = test_name("events");
         let server = {
             let name = name.clone();
-            thread::spawn(move || serve(name, Duration::from_millis(300), false))
+            thread::spawn(move || serve(name, Duration::from_millis(300), false, None))
         };
 
         let sending = connect(&name);
