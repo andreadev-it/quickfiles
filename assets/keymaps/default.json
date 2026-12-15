@@ -106,7 +106,6 @@
         "pagedown": "picker::SelectNextPage",
         "pageup": "picker::SelectPrevPage",
         "enter": "picker::Confirm",
-        "shift-enter": "picker::Confirm",
         "escape": "picker::Dismiss"
     },
     "FolderPicker": {
