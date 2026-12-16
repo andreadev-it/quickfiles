@@ -5,7 +5,8 @@
 // dialog or the filter bar only their own contexts apply, not "Global".
 // The pickers' query field and the filter bar type the keys they use; the
 // others run the "Picker" or "Filter" bindings, which are single keys: no
-// sequences, no counts.
+// sequences, no counts. While the replace field is open, the "Replace" bindings
+// come before the "Filter" ones.
 // Sequences are written with spaces between keys ("g t"). A count typed before
 // a binding ("5j") is passed to the action, which decides what it means.
 // Values starting with "operator::" wait for one more character ("m a").
@@ -101,7 +102,20 @@
         "ctrl-n": "current_folder::SelectNext",
         "up": "current_folder::SelectPrev",
         "ctrl-k": "current_folder::SelectPrev",
-        "ctrl-p": "current_folder::SelectPrev"
+        "ctrl-p": "current_folder::SelectPrev",
+        "tab": "filter::EnterFolder",
+        "shift-tab": "filter::GoToParent",
+        "ctrl-r": "filter::ToggleRegex",
+        "ctrl-h": "filter::ToggleReplace",
+        "enter": "filter::Confirm",
+        "shift-enter": "filter::Confirm",
+        "escape": "filter::Dismiss"
+    },
+    "Replace": {
+        "tab": "replace::SwitchField",
+        "shift-tab": "replace::SwitchField",
+        "enter": "replace::ReplaceCurrent",
+        "shift-enter": "replace::ReplaceAll"
     },
     "Picker": {
         "down": "picker::SelectNext",

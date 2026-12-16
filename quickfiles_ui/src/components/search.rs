@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyContext, Keystroke, ParentElement, Render, Styled, Window, div, prelude::*, rems};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, IntoElement, KeyContext, ParentElement, Render, Styled, Window, actions, div, prelude::*, rems};
 use crate::features::filter::SearchQuery;
 use crate::components::{KeyNotUsed, TextChanged, TextInput, button};
 use crate::input::{self, BOUNDARY_CONTEXT};
@@ -6,6 +6,33 @@ use crate::input::{self, BOUNDARY_CONTEXT};
 /// The keymap context of the search bar: a boundary, so the folder's and the
 /// global keys don't run while typing.
 const KEY_CONTEXT: &str = "Filter";
+/// Inside "Filter" while the replacement is shown, whichever field has the
+/// focus: its keys come before the filter's ones.
+const REPLACE_KEY_CONTEXT: &str = "Replace";
+
+actions!(filter, [
+    /// Goes back to the list, keeping the filter
+    Confirm,
+    /// Closes the filter
+    Dismiss,
+    /// Enters the current folder and filters again inside it
+    EnterFolder,
+    /// Goes to the parent folder and filters again inside it
+    GoToParent,
+    /// Turns regular expressions on or off
+    ToggleRegex,
+    /// Shows or hides the replacement
+    ToggleReplace,
+]);
+
+actions!(replace, [
+    /// Replaces in the current item's name; from the filter's field, goes back to the list
+    ReplaceCurrent,
+    /// Replaces in all the items' names; from the filter's field, goes back to the list
+    ReplaceAll,
+    /// Moves between the filter's field and the replacement
+    SwitchField,
+]);
 
 pub struct SearchChanged(pub SearchQuery);
 
@@ -49,30 +76,15 @@ impl Search {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&input, |this, _, _: &TextChanged, cx| this.emit_changed(cx)).detach();
-        cx.subscribe_in(&input, window, |this, _, KeyNotUsed(keystroke), window, cx| {
-            match keystroke.unparse(cx.platform_info().os).as_str() {
-                "enter" | "shift-enter" => cx.emit(SearchConfirmed),
-                "escape" => cx.emit(SearchDismissed),
-                "tab" if this.replace_input.is_none() => cx.emit(EnterFolderRequested),
-                "shift-tab" if this.replace_input.is_none() => cx.emit(ParentFolderRequested),
-                "tab" | "shift-tab" => this.focus_replace(window, cx),
-                _ => this.on_shared_key(keystroke, window, cx),
-            }
-        }).detach();
+        Self::run_unused_keys(&input, window, cx);
         Self { input, replace_input: None }
     }
 
-    /// The keys that work the same in the search and in the replacement; the
-    /// others run the "Filter" bindings.
-    fn on_shared_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        match keystroke.unparse(cx.platform_info().os).as_str() {
-            "ctrl-r" => {
-                Self::toggle_regex(cx);
-                self.emit_changed(cx);
-            }
-            "ctrl-h" => self.toggle_replace(window, cx),
-            _ => { input::dispatch_key(keystroke, window, cx); }
-        }
+    /// The keys `input` doesn't use run the bindings of the "Filter" and "Replace" contexts.
+    fn run_unused_keys(input: &Entity<TextInput>, window: &mut Window, cx: &mut Context<Self>) {
+        cx.subscribe_in(input, window, |_, _, KeyNotUsed(keystroke), window, cx| {
+            input::dispatch_key(keystroke, window, cx);
+        }).detach();
     }
 
     fn toggle_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -80,17 +92,7 @@ impl Search {
             window.focus(&self.input.focus_handle(cx), cx);
         } else {
             let replace_input = cx.new(|cx| TextInput::new("", cx));
-            cx.subscribe_in(&replace_input, window, |this, input, KeyNotUsed(keystroke), window, cx| {
-                match keystroke.unparse(cx.platform_info().os).as_str() {
-                    key @ ("enter" | "shift-enter") => {
-                        let replacement = input.read(cx).text().to_string();
-                        cx.emit(ReplaceRequested { replacement, all: key == "shift-enter" });
-                    }
-                    "escape" => cx.emit(SearchDismissed),
-                    "tab" | "shift-tab" => window.focus(&this.input.focus_handle(cx), cx),
-                    _ => this.on_shared_key(keystroke, window, cx),
-                }
-            }).detach();
+            Self::run_unused_keys(&replace_input, window, cx);
             window.focus(&replace_input.focus_handle(cx), cx);
             self.replace_input = Some(replace_input);
         }
@@ -102,10 +104,23 @@ impl Search {
         self.replace_input.is_some()
     }
 
-    fn focus_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(replace_input) = &self.replace_input {
-            window.focus(&replace_input.focus_handle(cx), cx);
+    /// Asks to replace when the replacement has the focus; from the filter's
+    /// field it goes back to the list, as without the replacement.
+    fn replace(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.replace_input {
+            Some(input) if input.focus_handle(cx).is_focused(window) => {
+                let replacement = input.read(cx).text().to_string();
+                cx.emit(ReplaceRequested { replacement, all });
+            }
+            _ => cx.emit(SearchConfirmed),
         }
+    }
+
+    fn switch_field(&mut self, _: &SwitchField, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(replace_input) = &self.replace_input else { return };
+        let replacement = replace_input.focus_handle(cx);
+        let target = if replacement.is_focused(window) { self.input.focus_handle(cx) } else { replacement };
+        window.focus(&target, cx);
     }
 
     fn toggle_regex(cx: &mut App) {
@@ -153,9 +168,26 @@ impl Render for Search {
         key_context.add(BOUNDARY_CONTEXT);
         div()
             .key_context(key_context)
-            .flex()
-            .flex_col()
-            .child(search_row)
-            .children(self.replace_input.clone())
+            .on_action(cx.listener(|_, _: &Confirm, _, cx| cx.emit(SearchConfirmed)))
+            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(SearchDismissed)))
+            .on_action(cx.listener(|_, _: &EnterFolder, _, cx| cx.emit(EnterFolderRequested)))
+            .on_action(cx.listener(|_, _: &GoToParent, _, cx| cx.emit(ParentFolderRequested)))
+            .on_action(cx.listener(|this, _: &ToggleRegex, _, cx| {
+                Self::toggle_regex(cx);
+                this.emit_changed(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleReplace, window, cx| this.toggle_replace(window, cx)))
+            .on_action(cx.listener(|this, _: &ReplaceCurrent, window, cx| this.replace(false, window, cx)))
+            .on_action(cx.listener(|this, _: &ReplaceAll, window, cx| this.replace(true, window, cx)))
+            .on_action(cx.listener(Self::switch_field))
+            .child(
+                // Its own element: contexts of the same one have no order
+                div()
+                    .when(self.is_replacing(), |el| el.key_context(REPLACE_KEY_CONTEXT))
+                    .flex()
+                    .flex_col()
+                    .child(search_row)
+                    .children(self.replace_input.clone())
+            )
     }
 }
