@@ -1,4 +1,4 @@
-.TH QUICKFILES 1 "2026-12-15" "quickfiles 0.5.0" "User Commands"
+.TH QUICKFILES 1 "2026-12-16" "quickfiles 0.5.0" "User Commands"
 .SH NAME
 quickfiles \- a keyboard\-driven file manager with vim\-style keys
 .SH SYNOPSIS
@@ -641,27 +641,49 @@ Changes apply at startup, or with the command palette's
 .EE
 .RE
 .PP
-The bindings are grouped by context:
+The bindings are grouped by context, which says where they work:
+.TP 18
 .B Global
-applies everywhere,
+Everywhere, except while a picker, a menu, a dialog or the filter bar has the
+focus.
+.TP
 .B CurrentFolder
-only while the list of files has the focus,
+In the list of files.
+.TP
 .B Sidebar
-only while the sidebar has it.
-.BR Picker ,
-.BR ContextMenu ,
-.BR ConfirmDialog ,
-.B HelpDialog
-and
-.B OperationsPopup
-hold the keys of the pickers, the right\-click menu, the confirmation
-dialogs, the help and the list of operations; while a picker, a menu or a
-dialog is open,
-.B Global
-does not apply.
-In a picker, the keys that type text always go to the search field, and the
+In the sidebar.
+.TP
+.B Filter
+In the filter bar.
+.TP
+.B Replace
+In the filter bar while the replace field is open, before the
+.B Filter
+ones.
+.TP
 .B Picker
-bindings take single keys only, without sequences or counts.
+In every picker.
+.TP
+.B FolderPicker
+In the picker of the visited folders, before the
+.B Picker
+ones.
+.TP
+.B ContextMenu
+In the right\-click menu.
+.TP
+.B ConfirmDialog
+In the dialogs that ask for a confirmation.
+.TP
+.B HelpDialog
+In the help.
+.TP
+.B OperationsPopup
+In the list of operations.
+.PP
+In the pickers and in the filter bar, the keys that type or edit text cannot
+be changed, and the bindings are single keys, without sequences or counts.
+.PP
 Keys are written like
 .BR a ,
 .BR G ,
