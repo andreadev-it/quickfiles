@@ -16,6 +16,8 @@ pub mod themes;
 pub mod command_palette;
 pub mod help;
 pub mod icons;
+pub mod images;
+pub mod open_with;
 pub mod operations;
 #[cfg(feature = "profiling")]
 pub mod profiling;

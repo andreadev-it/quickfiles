@@ -9,7 +9,7 @@ quickfiles is split into two processes with separate responsibilities. Decide wh
 
 ## The daemon (`quickfiles_daemon`)
 
-The daemon is what lets the client interact with the underlying system and with network or other external file systems. It owns every operation on them:
+The daemon has two purposes: it keeps long-running actions alive when the UI is closed, and it gives the client one interface to every storage, whether local or remote. It owns every operation on the storages and whatever must outlive the UI:
 
 - listing folders
 - moving/renaming, copying, creating, trashing and deleting files and folders
@@ -22,9 +22,9 @@ The client is a view. It takes care of the UI and of itself:
 
 - rendering, input, actions and their state
 - its own files: keymap, markers, configuration
-- opening files with the system's applications (`open_path`)
+- opening files with the system's applications (`open_path`), and finding which applications can open them (`open_with`)
 
-The client never reads or changes the user's files or the system's state itself: no `LocalFs`, no `std::fs` on user files, no system queries like `sysinfo` in `quickfiles_ui`.
+The client never reads or changes the user's files or the disks itself: no `LocalFs`, no `std::fs` on user files, no `sysinfo` in `quickfiles_ui`. It can ask the system directly for what its own responsibilities need, like the installed applications: don't split such work between the two processes.
 
 ## No local fallback
 

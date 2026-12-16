@@ -16,6 +16,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             (&["j", "down"], "Next item"),
             (&["k", "up"], "Previous item"),
             (&["l", "enter"], "Open the folder or the file"),
+            (&["O"], "Open the file with another application"),
             (&["h"], "Parent folder"),
             (&["0"], "Root of the disk"),
             (&["g g"], "First item"),

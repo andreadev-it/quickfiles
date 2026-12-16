@@ -121,6 +121,10 @@ Previous item.
 .BR l ", " enter
 Enters the folder, or opens the file with the default application.
 .TP
+.B O
+Opens the file with an application chosen among those that can open it.
+Also in the file's menu, opened with the right click.
+.TP
 .B h
 Parent folder.
 .TP
@@ -610,6 +614,13 @@ and
 .BR file_picker.max_items " (number, default: 200000)"
 Stops looking for files after this many, so that the picker opened in a huge
 folder does not take forever.
+.TP
+.BR open_with_dialog " (string, default: default)"
+Where to choose the application to open a file with:
+.B default
+is the quickfiles picker,
+.B native
+the system's own dialog, where there is one.
 .TP
 .BR theme " (string, default: none)"
 The name of a theme file, without

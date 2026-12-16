@@ -4331,6 +4331,7 @@ dependencies = [
  "nucleo-matcher",
  "open",
  "quickfiles_core",
+ "raw-window-handle",
  "regex",
  "rust-embed",
  "schemars",
@@ -4339,6 +4340,7 @@ dependencies = [
  "thiserror 2.0.21",
  "usvg",
  "uuid",
+ "windows 0.62.2",
 ]
 
 [[package]]

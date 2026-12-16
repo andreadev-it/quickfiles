@@ -14,6 +14,7 @@ use quickfiles_core::files::QuickItem;
 use crate::structs::{ClipboardOperation, Folder, FolderContent, FolderEvent, FolderPanel, PathCacheEntry, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent, Toast, reload_folder};
 use crate::features::execute::run_command;
 use crate::features::markers::add_marker;
+use crate::features::open_with::open_with;
 use crate::features::transfer::{ItemsDropped, receive_drops, transfer_into};
 use crate::features::files::sort_items;
 use crate::features::filter::SearchQuery;
@@ -21,7 +22,7 @@ use crate::features::toasts::{ToastExtension, failures_toast, item_name};
 use crate::input::counted_actions;
 use crate::components::{EnterFolderRequested, ParentFolderRequested, ReplaceRequested, Search, spinner, SearchChanged, SearchConfirmed, SearchDismissed, KeyNotUsed, TextInput, show_confirm_dialog, show_context_menu};
 
-actions!(current_folder, [Enter, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker, GoToConfig]);
+actions!(current_folder, [Enter, OpenWith, GoToRoot, GoToTop, GoToBottom, ScrollHalfPageDown, ScrollHalfPageUp, ClearSelection, ToggleSortReverse, ToggleDirectoriesFirst, RefreshFolder, Delete, CutItems, CopyItems, Paste, ClearClipboard, OpenSearch, Create, YankPath, AddItemMarker, GoToConfig]);
 
 #[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = current_folder)]
@@ -489,6 +490,8 @@ impl CurrentFolder {
         let mut entries: Vec<(SharedString, Box<dyn Action>)> = Vec::new();
         if evt.item.is_dir() {
             entries.push(("Add marker".into(), Box::new(AddItemMarker)));
+        } else {
+            entries.push(("Open with...".into(), Box::new(OpenWith)));
         }
         show_context_menu(entries, &self.focus_handle, evt.position, window, cx);
     }
@@ -677,6 +680,13 @@ impl CurrentFolder {
     fn open(&mut self, action: &Open, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(item) = self.selected_item(cx) {
             open_path(&item.path, action.with.clone(), cx);
+        }
+    }
+
+    /// Asks which application to open the current item with, when it is a file.
+    fn open_with(&mut self, _: &OpenWith, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.selected_item(cx).filter(|item| !item.is_dir()) {
+            open_with(item.path, window, cx);
         }
     }
 
@@ -1060,6 +1070,7 @@ impl Render for CurrentFolder {
             .on_action(cx.listener(Self::scroll_half_page_up))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::open))
+            .on_action(cx.listener(Self::open_with))
             .on_action(cx.listener(Self::execute))
             .on_action(cx.listener(Self::jump_back))
             .on_action(cx.listener(Self::jump_forward))

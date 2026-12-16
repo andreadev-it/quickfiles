@@ -39,6 +39,7 @@ pub struct Config {
     pub sort: SortOrder,
     pub delete_mode: DeleteMode,
     pub file_picker: FilePickerConfig,
+    pub open_with_dialog: OpenWithDialog,
     /// Name of the theme file, without ".json", in the themes folder;
     /// `None` uses the built-in colors
     pub theme: Option<String>,
@@ -107,6 +108,17 @@ pub struct SelectionConfig {
     pub keep_across_folders: bool,
 }
 
+/// Where the application to open a file with is chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenWithDialog {
+    /// quickfiles' picker
+    #[default]
+    Default,
+    /// The system's dialog, or the picker on the systems without one
+    Native,
+}
+
 /// What deleting an item does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -165,6 +177,7 @@ impl Default for Config {
             sort: SortOrder::default(),
             delete_mode: DeleteMode::default(),
             file_picker: FilePickerConfig::default(),
+            open_with_dialog: OpenWithDialog::default(),
             theme: None,
         }
     }

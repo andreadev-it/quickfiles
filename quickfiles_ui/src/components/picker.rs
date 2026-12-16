@@ -178,6 +178,11 @@ impl<D: PickerDelegate> Picker<D> {
         &self.delegate
     }
 
+    /// To change what the rows show, notifying the picker after.
+    pub fn delegate_mut(&mut self) -> &mut D {
+        &mut self.delegate
+    }
+
     /// Adds items, matching them against the query typed so far.
     pub fn add_items(&mut self, items: Vec<D::Item>, cx: &mut Context<Self>) {
         if items.is_empty() {

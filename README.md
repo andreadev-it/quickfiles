@@ -116,6 +116,7 @@ cd "$(quickfiles)"      # changes the shell's folder to the one left open
 |---|---|
 | `j` `k` / `h` `l` | Next and previous item / parent folder and enter |
 | `enter` | Enter the folder or open the file |
+| `O` | Open the file with another application |
 | `gg` `G` | First and last item |
 | `ctrl-o` `ctrl-i` | Back and forward in the history |
 | `space` | Select the item |

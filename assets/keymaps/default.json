@@ -46,6 +46,7 @@
         "0": "current_folder::GoToRoot",
         "l": "current_folder::Enter",
         "enter": "current_folder::Enter",
+        "O": "current_folder::OpenWith",
         "ctrl-o": "current_folder::JumpBack",
         "ctrl-i": "current_folder::JumpForward",
         "g g": "current_folder::GoToTop",

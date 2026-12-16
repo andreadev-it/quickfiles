@@ -2,14 +2,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use gpui::{App, Entity, EventEmitter, FontWeight, ObjectFit, Render, RenderImage, Subscription, Task, UniformListScrollHandle, Window, div, img, prelude::*, px};
-use image::{Frame, RgbaImage};
 use crate::structs::ThemeExtension;
 use crate::daemon;
 use crate::components::current_folder::{CurrentFolder, SelectedItemChanged};
 use crate::components::spinner;
 use crate::components::item_list::{item_list, set_scroll_offset};
-use quickfiles_core::files::{QuickItem, Thumbnail, ThumbnailError};
+use quickfiles_core::files::{QuickItem, ThumbnailError};
 use crate::features::files::sort_items;
+use crate::features::images::{drop_image, render_image};
 use crate::features::transfer::{ItemsDropped, receive_drops};
 use crate::structs::{FolderContent, FolderPanel, ShownFolder, ShownFolderEvent, StateExtension, TabData, TabEvent};
 
@@ -89,9 +89,7 @@ impl Preview {
 
     fn clear_thumbnail(&mut self, cx: &mut App) {
         if let Some(Ok(image)) = self.thumbnail.take() {
-            // The windows keep every image they drew until told to drop it. Deferred,
-            // because the window that is updating now would be skipped
-            cx.defer(move |cx| cx.drop_image(image, None));
+            drop_image(image, cx);
         }
     }
 
@@ -183,15 +181,4 @@ impl Render for Preview {
             }
         }
     }
-}
-
-/// The thumbnail as GPUI draws it, with its pixels in BGRA.
-fn render_image(thumbnail: Thumbnail) -> Result<Arc<RenderImage>, ThumbnailError> {
-    let Thumbnail { width, height, mut rgba } = thumbnail;
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
-    let buffer = RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| ThumbnailError::InvalidImage("fewer pixels than its size".to_string()))?;
-    Ok(Arc::new(RenderImage::new([Frame::new(buffer)])))
 }
