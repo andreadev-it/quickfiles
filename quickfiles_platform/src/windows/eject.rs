@@ -28,11 +28,11 @@ use windows::Win32::System::Ioctl::{
     StorageDeviceProperty,
 };
 use windows::core::PCWSTR;
-use super::DeviceError;
+use quickfiles_core::devices::DeviceError;
 
 /// Sends a message each time Windows tells that a volume arrived or went
 /// away, from Windows' own threads, until the process ends. Returns at once.
-pub(super) fn listen(sender: Sender<()>) {
+pub fn listen(sender: Sender<()>) {
     let filter = CM_NOTIFY_FILTER {
         cbSize: size_of::<CM_NOTIFY_FILTER>() as u32,
         FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
@@ -58,7 +58,7 @@ unsafe extern "system" fn volume_changed(_: HCMNOTIFICATION, context: *const c_v
 /// Whether the drive at `mount_point` can be pulled out: a removable one,
 /// like a USB stick, or a disk plugged in from outside, like a USB disk,
 /// which Windows lists as fixed.
-pub(super) fn can_eject(mount_point: &Path, removable: bool) -> bool {
+pub fn can_eject(mount_point: &Path, removable: bool) -> bool {
     const EXTERNAL_BUSES: [windows::Win32::Storage::FileSystem::STORAGE_BUS_TYPE; 4] = [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc];
     removable || Handle::open(&volume_path(mount_point), 0)
         .and_then(|volume| volume.descriptor())
@@ -67,7 +67,7 @@ pub(super) fn can_eject(mount_point: &Path, removable: bool) -> bool {
 
 /// Asks Windows to remove the device the drive is on; for a card in a reader
 /// built into the computer, unmounts the card and ejects it.
-pub(super) fn eject(mount_point: &Path) -> Result<(), DeviceError> {
+pub fn eject(mount_point: &Path) -> Result<(), DeviceError> {
     let path = volume_path(mount_point);
     let number = Handle::open(&path, 0)?.device_number()?;
     if let Some(device) = disk_device(&number).and_then(removable_ancestor) {

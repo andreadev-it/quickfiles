@@ -6,7 +6,7 @@ use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY};
 use windows::core::HSTRING;
-use crate::files::{Thumbnail, ThumbnailError};
+use quickfiles_core::files::{Thumbnail, ThumbnailError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellImage {
@@ -78,8 +78,8 @@ fn thumbnail_of(bitmap: HBITMAP) -> Result<Thumbnail, ThumbnailError> {
 
 /// The Shell gives premultiplied BGRA, and an alpha of 0 everywhere for images with no transparency.
 fn rgba_of_shell_bgra(mut pixels: Vec<u8>) -> Vec<u8> {
-    let has_alpha = pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
-    for pixel in pixels.chunks_exact_mut(4) {
+    let has_alpha = pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         if !has_alpha {
             pixel[3] = 255;

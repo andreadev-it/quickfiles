@@ -13,7 +13,15 @@ use objc2_foundation::{NSDictionary, NSError, NSString, NSURL};
 use objc2_quick_look_thumbnailing::{QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator, QLThumbnailRepresentation};
 use quickfiles_core::files::{FileOpError, THUMBNAIL_SIZE, Thumbnail, ThumbnailError};
 
-pub fn thumbnail(path: &Path) -> Result<Thumbnail, ThumbnailError> {
+/// Quick Look's thumbnail, or the one `make` creates for the images it can't read.
+pub fn thumbnail(path: &Path, make: impl FnOnce() -> Result<Thumbnail, ThumbnailError>) -> Result<Thumbnail, ThumbnailError> {
+    match quick_look_thumbnail(path) {
+        Err(ThumbnailError::UnsupportedFormat) => make(),
+        result => result,
+    }
+}
+
+fn quick_look_thumbnail(path: &Path) -> Result<Thumbnail, ThumbnailError> {
     let path = std::path::absolute(path).map_err(FileOpError::from)?;
     // Quick Look would only say that it has no thumbnail
     fs::metadata(&path).map_err(FileOpError::from)?;

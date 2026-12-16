@@ -7,14 +7,14 @@ use std::process::{Command, Stdio};
 use std::ptr;
 use std::sync::mpsc::Sender;
 use serde_json::Value;
-use super::{Device, DeviceError, DeviceKind};
-use crate::files::format_size;
+use quickfiles_core::devices::{Device, DeviceError, DeviceKind};
+use quickfiles_core::files::format_size;
 
 /// The partitions macOS doesn't mount for the user: boot, recovery, firmware.
 const SYSTEM_CONTENTS: [&str; 6] = ["EFI", "Apple_Boot", "Apple_APFS_ISC", "Apple_APFS_Recovery", "Apple_partition_map", "Microsoft Reserved"];
 
 /// The volumes that macOS knows but didn't mount, like one unmounted in Disk Utility.
-pub(super) fn mountable_devices() -> Vec<Device> {
+pub fn mountable_devices() -> Vec<Device> {
     let list = match diskutil_plist(&["list", "-plist"]) {
         Ok(list) => list,
         Err(e) => {
@@ -77,7 +77,7 @@ fn device(identifier: &str) -> Option<Device> {
 /// Sends a message each time a volume is mounted or unmounted: macOS mounts
 /// each one in a folder of `/Volumes`, and kqueue tells when that changes.
 /// Watches until the process ends.
-pub(super) fn listen(sender: Sender<()>) {
+pub fn listen(sender: Sender<()>) {
     if let Err(e) = watch_volumes(&sender) {
         log::warn!("Not watching the disks: {e}");
     }
@@ -123,7 +123,7 @@ fn watch_volumes(sender: &Sender<()>) -> io::Result<()> {
 }
 
 /// Mounts the volume, like `disk4s1`, and returns where.
-pub(super) fn mount(identifier: &str) -> Result<PathBuf, DeviceError> {
+pub fn mount(identifier: &str) -> Result<PathBuf, DeviceError> {
     diskutil(&["mount", identifier])?;
     let info = diskutil_plist(&["info", "-plist", identifier])?;
     info["MountPoint"].as_str()
@@ -135,7 +135,7 @@ pub(super) fn mount(identifier: &str) -> Result<PathBuf, DeviceError> {
 /// Ejects the disk the volume is on, with all its volumes, as the Finder
 /// does; a volume that can't be ejected, like a second one on the internal
 /// disk or a network share, is unmounted.
-pub(super) fn eject(mount_point: &Path) -> Result<(), DeviceError> {
+pub fn eject(mount_point: &Path) -> Result<(), DeviceError> {
     let path = mount_point.to_string_lossy();
     match diskutil(&["eject", &path]) {
         Err(DeviceError::Io(_)) => diskutil(&["unmount", &path]).map(|_| ()),

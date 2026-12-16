@@ -1,22 +1,22 @@
 //! The applications registered in the Windows Shell, and its "Open with" dialog.
 
 use std::path::{Path, PathBuf};
-use gpui::Window;
 use quickfiles_core::files::Thumbnail;
-use quickfiles_core::shell_image::{ShellImage, shell_image};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, IDataObject};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree, IDataObject};
 use windows::Win32::UI::Shell::{ASSOC_FILTER_NONE, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, IAssocHandler, IShellItem, OAIF_EXEC, OPENASINFO, SHAssocEnumHandlers, SHCreateItemFromParsingName, SHLoadIndirectString, SHOpenWithDialog};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
-use super::{Application, OpenWithError};
+use super::com::Com;
+use super::shell_image::{ShellImage, shell_image};
+use crate::apps::{Application, AppsError};
 
-pub const HAS_DIALOG: bool = true;
+/// The handle of the window, as a number
+pub type ParentWindow = Option<isize>;
 
-/// The applications recommended for the type of `file`, the default one first.
-/// For a type without any, all those Windows would offer for any file, by name.
-pub fn applications(file: &Path) -> Result<Vec<Application>, OpenWithError> {
-    let _com = Com::init()?;
+/// For a type without any recommended, those Windows would offer for any file.
+pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
+    let _com = init_com()?;
     let extension = extension(file);
     let default = DefaultApplication::of(&extension);
     let (mut recommended, mut others) = (Vec::new(), Vec::new());
@@ -36,10 +36,8 @@ pub fn applications(file: &Path) -> Result<Vec<Application>, OpenWithError> {
     Ok(recommended)
 }
 
-/// Passes to `on_icon` the icon of each application that has one, to fit in a
-/// square of `side` pixels.
-pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), OpenWithError> {
-    let _com = Com::init()?;
+pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
+    let _com = init_com()?;
     for app in apps {
         match load_icon(app, side) {
             Some(icon) => on_icon(app, icon),
@@ -109,15 +107,14 @@ fn icon_location(handler: &IAssocHandler) -> Option<String> {
     }
 }
 
-/// Opens `files`, all of the type `app` was listed for.
-pub fn open(files: &[PathBuf], app: &Application) -> Result<(), OpenWithError> {
-    let _com = Com::init()?;
+pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
+    let _com = init_com()?;
     for file in files {
         // The handlers can't leave the thread that listed them: it is looked for again
         let handler = handlers(&extension(file))?
             .into_iter()
             .find(|handler| identify(handler).is_some_and(|(id, name)| id == app.id && name == app.name))
-            .ok_or_else(|| OpenWithError::AppNotFound(app.name.clone()))?;
+            .ok_or_else(|| AppsError::NotFound(app.name.clone()))?;
         // SAFETY: the path is a valid string, and no bind context is needed
         unsafe {
             let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
@@ -128,18 +125,19 @@ pub fn open(files: &[PathBuf], app: &Application) -> Result<(), OpenWithError> {
     Ok(())
 }
 
-/// The handle of the window the dialog belongs to, as a number that can go to another thread.
-pub fn parent_window(window: &Window) -> Option<isize> {
-    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+pub fn has_dialog() -> bool {
+    true
+}
+
+pub fn parent_window(window: Option<RawWindowHandle>) -> ParentWindow {
+    match window? {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
     }
 }
 
-/// Lets the user choose in the system's dialog, which then opens the file.
-/// It returns when the dialog is closed.
-pub fn show_dialog(file: &Path, parent: Option<isize>) -> Result<(), OpenWithError> {
-    let _com = Com::init()?;
+pub fn show_dialog(file: &Path, parent: ParentWindow) -> Result<(), AppsError> {
+    let _com = init_com()?;
     let file = HSTRING::from(file.as_os_str());
     let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
     // SAFETY: `file` lives until the dialog is closed
@@ -157,7 +155,7 @@ fn extension(file: &Path) -> HSTRING {
 }
 
 /// The handlers for `extension`, those recommended first, then the generic ones.
-fn handlers(extension: &HSTRING) -> Result<Vec<IAssocHandler>, OpenWithError> {
+fn handlers(extension: &HSTRING) -> Result<Vec<IAssocHandler>, AppsError> {
     let mut handlers = Vec::new();
     // SAFETY: the extension is a valid string, and `Next` fills the slice it is given
     unsafe {
@@ -251,22 +249,14 @@ fn until_nul(buffer: &[u16]) -> String {
     String::from_utf16_lossy(&buffer[..end])
 }
 
-/// Keeps COM initialized on this thread while the Shell is used. The Shell
-/// wants an apartment of its own, so never on a thread of GPUI.
-struct Com;
-
-impl Com {
-    fn init() -> Result<Self, OpenWithError> {
-        // SAFETY: matched by CoUninitialize when dropped
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
-        Ok(Self)
-    }
+/// The Shell wants an apartment of its own here.
+fn init_com() -> Result<Com, AppsError> {
+    Ok(Com::init(COINIT_APARTMENTTHREADED)?)
 }
 
-impl Drop for Com {
-    fn drop(&mut self) {
-        // SAFETY: COM was initialized by `init`
-        unsafe { CoUninitialize() };
+impl From<windows::core::Error> for AppsError {
+    fn from(e: windows::core::Error) -> Self {
+        Self::System(e.message())
     }
 }
 

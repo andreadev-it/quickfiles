@@ -2,56 +2,23 @@
 //! file, the default one first or, if the configuration asks for it, the
 //! system's own dialog.
 //!
-//! What depends on the system is in `system`: the applications, opening files
-//! with one of them, and the dialog. Its functions block, so they run on
-//! threads of their own.
+//! The functions of `quickfiles_platform::apps` block, so they run on threads
+//! of their own.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use gpui::{AnyElement, App, AppContext, AsyncApp, Entity, ParentElement, Pixels, RenderImage, SharedString, Styled, WeakEntity, Window, div, img, prelude::*, px};
 use quickfiles_core::config::OpenWithDialog;
+use quickfiles_platform::apps::{self, Application, AppsError, ParentWindow};
 use crate::components::{AppRoot, OrderStrategy, Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::images::{drop_image, render_image};
 use crate::features::toasts::{ToastExtension, item_name};
 use crate::structs::{StateExtension, ThemeExtension, Toast};
 
-#[cfg(windows)]
-#[path = "open_with/windows.rs"]
-mod system;
-#[cfg(not(windows))]
-#[path = "open_with/unsupported.rs"]
-mod system;
-
 /// A little larger than the other icons: those of the applications have more details
 const ICON_SIZE: Pixels = px(16.0);
-
-#[derive(Debug, thiserror::Error)]
-pub enum OpenWithError {
-    #[cfg(not(windows))]
-    #[error("not available on this system yet")]
-    Unsupported,
-    #[cfg(windows)]
-    #[error("{0}")]
-    System(#[from] ::windows::core::Error),
-    #[error("{0} is no longer available")]
-    AppNotFound(String),
-    #[error("the system did not answer")]
-    NoAnswer,
-}
-
-/// An application that can open a file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Application {
-    /// How the system tells it apart
-    id: String,
-    name: String,
-    /// The one the system opens the file with
-    is_default: bool,
-    /// Where the system keeps its icon
-    icon: Option<String>,
-}
 
 pub enum Choice {
     Application(Application),
@@ -128,10 +95,23 @@ impl PickerDelegate for OpenWithPicker {
 /// Asks which application to open `file` with, in the picker or in the
 /// system's dialog, as configured. Systems without a dialog use the picker.
 pub fn open_with(file: PathBuf, window: &mut Window, cx: &mut App) {
-    if system::HAS_DIALOG && cx.state().config.read(cx).open_with_dialog == OpenWithDialog::Native {
-        show_system_dialog(file, window, cx);
+    if cx.state().config.read(cx).open_with_dialog == OpenWithDialog::Default {
+        show_picker(file, window, cx);
         return;
     }
+    window.spawn(cx, async move |cx| {
+        let has_dialog = on_own_thread(|| Ok(apps::has_dialog())).await.unwrap_or(false);
+        let _ = cx.update(|window, cx| {
+            if has_dialog {
+                show_system_dialog(file, window, cx);
+            } else {
+                show_picker(file, window, cx);
+            }
+        });
+    }).detach();
+}
+
+fn show_picker(file: PathBuf, window: &mut Window, cx: &mut App) {
     let picker = new_open_with_picker(file, window, cx);
     // Deferred, so that it works also while AppRoot itself is being updated
     window.defer(cx, move |window, cx| {
@@ -153,7 +133,8 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
     let icon_side = f32::from(ICON_SIZE * window.scale_factor()).round() as u32;
     let weak_picker = picker.downgrade();
     cx.spawn(async move |cx| {
-        let result = on_own_thread(move || system::applications(&file)).await;
+        let result = on_own_thread(move || apps::applications(&file)).await;
+        let has_dialog = on_own_thread(|| Ok(apps::has_dialog())).await.unwrap_or(false);
         let apps = result.as_ref().cloned().unwrap_or_default();
         let _ = weak_picker.update(cx, |picker, cx| {
             let mut choices = Vec::new();
@@ -162,7 +143,7 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
                 Err(e) => {
                     log::error!("Could not get the applications: {e}");
                     let message = format!("Could not get the applications: {e}");
-                    if !system::HAS_DIALOG {
+                    if !has_dialog {
                         picker.set_error(message, cx);
                         return;
                     }
@@ -170,7 +151,7 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
                     picker.set_note(Some(message.into()), cx);
                 }
             }
-            if system::HAS_DIALOG {
+            if has_dialog {
                 choices.push(Choice::SystemDialog);
             }
             picker.add_items(choices, cx);
@@ -185,7 +166,7 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
 async fn show_icons(picker: WeakEntity<Picker<OpenWithPicker>>, apps: Vec<Application>, side: u32, cx: &mut AsyncApp) {
     let (sender, receiver) = async_channel::unbounded();
     std::thread::spawn(move || {
-        let result = system::load_icons(&apps, side, |app, icon| {
+        let result = apps::load_icons(&apps, side, |app, icon| {
             // Nobody receives them once the picker is closed
             let _ = sender.send_blocking((app.id.clone(), icon));
         });
@@ -220,7 +201,7 @@ fn open_in_background(file: PathBuf, app: Application, cx: &mut App) {
         let name = app.name.clone();
         let result = on_own_thread({
             let file = file.clone();
-            move || system::open(&[file], &app)
+            move || apps::open(&[file], &app)
         }).await;
         if let Err(e) = result {
             show_error(format!("Could not open {} with {name}", item_name(&file)), &file, e, cx);
@@ -229,11 +210,11 @@ fn open_in_background(file: PathBuf, app: Application, cx: &mut App) {
 }
 
 fn show_system_dialog(file: PathBuf, window: &Window, cx: &mut App) {
-    let parent = system::parent_window(window);
+    let parent = ParentWindow::new(window);
     cx.spawn(async move |cx| {
         let result = on_own_thread({
             let file = file.clone();
-            move || system::show_dialog(&file, parent)
+            move || apps::show_dialog(&file, parent)
         }).await;
         if let Err(e) = result {
             show_error(format!("Could not open {}", item_name(&file)), &file, e, cx);
@@ -241,20 +222,19 @@ fn show_system_dialog(file: PathBuf, window: &Window, cx: &mut App) {
     }).detach();
 }
 
-fn show_error(message: String, file: &Path, error: OpenWithError, cx: &mut AsyncApp) {
+fn show_error(message: String, file: &Path, error: AppsError, cx: &mut AsyncApp) {
     log::error!("{message} ({}): {error}", file.display());
     cx.toast(Toast::error(message).details(error.to_string()));
 }
 
-/// Runs `work` on a new thread: the system's functions may block for as long as
-/// a dialog is open, and on Windows they need a thread set up for them.
+/// Runs `work` on a new thread.
 async fn on_own_thread<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, OpenWithError> + Send + 'static,
-) -> Result<T, OpenWithError> {
+    work: impl FnOnce() -> Result<T, AppsError> + Send + 'static,
+) -> Result<T, AppsError> {
     let (sender, receiver) = async_channel::bounded(1);
     std::thread::spawn(move || {
         // Nobody waits for the answer when the app is closing
         let _ = sender.send_blocking(work());
     });
-    receiver.recv().await.unwrap_or(Err(OpenWithError::NoAnswer))
+    receiver.recv().await.unwrap_or(Err(AppsError::System("the system did not answer".to_string())))
 }

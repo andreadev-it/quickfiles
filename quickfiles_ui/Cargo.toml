@@ -21,6 +21,7 @@ log = "0.4.29"
 nucleo-matcher = "0.3.1"
 open = "5.3.3"
 quickfiles_core = { path = "../quickfiles_core" }
+quickfiles_platform = { path = "../quickfiles_platform" }
 regex = "1.13.1"
 rust-embed = { version = "8.11.0", features = ["include-exclude"] }
 schemars = "1.2.3"
@@ -30,7 +31,3 @@ thiserror = "2.0.21"
 uuid = "1.25.0"
 # The one GPUI draws the icons with, to check the user's icons
 usvg = { version = "0.46.0", default-features = false }
-
-[target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6.2"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }

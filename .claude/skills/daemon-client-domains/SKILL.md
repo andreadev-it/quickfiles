@@ -26,13 +26,17 @@ The client is a view. It takes care of the UI and of itself:
 
 The client never reads or changes the user's files or the disks itself: no `LocalFs`, no `std::fs` on user files, no `sysinfo` in `quickfiles_ui`. It can ask the system directly for what its own responsibilities need, like the installed applications: don't split such work between the two processes.
 
+## The code of each operating system (`quickfiles_platform`)
+
+What every system does in its own way (the disks, the system's thumbnails, the applications that open a file) is in `quickfiles_platform`, which both the daemon and the client use, each for its own domain. Its public modules are the same everywhere and call `system`, the module of the current system: `linux`, `macos` and `windows` have the same functions, and only `lib.rs` chooses among them with `cfg`. The types that cross the socket stay in `quickfiles_core`.
+
 ## No local fallback
 
 The daemon must always be there. When it can't be reached or disconnects, a request in the daemon's domain fails with an error delivered to its callback (later, never during the call). The client never does the work locally instead, and a request pending at disconnection is never repeated, because the daemon may already have done it.
 
 ## Adding an operation in the daemon's domain
 
-1. Implement it in `quickfiles_core`: on the `Storage` trait (`storage.rs`, with `LocalFs` in `storage/local.rs`) when it concerns a file system, otherwise as a core function (like `devices::list_devices`). Errors that cross the socket are serializable enums with an `Io(String)` fallback (see `FileOpError`).
+1. Implement it in `quickfiles_core`: on the `Storage` trait (`storage.rs`, with `LocalFs` in `storage/local.rs`) when it concerns a file system, or in `quickfiles_platform` when each system does it in its own way (like `devices::list_devices`), otherwise as a core function. Errors that cross the socket are serializable enums with an `Io(String)` fallback (see `FileOpError`).
 2. Add the `Request` variant, and a `Response` variant if no existing one fits, in `quickfiles_core/src/protocol.rs`. Paths use `#[serde(with = "crate::paths::native")]`.
 3. Add one module per request in `quickfiles_daemon/src/handlers/`, a thin function that calls the core, and dispatch it in `handlers.rs`.
 4. In `quickfiles_ui/src/daemon.rs`, add a public function that builds the request through `send_request`, stores its callback as a `Pending` variant, and handles it in `answer` and `disconnected`.

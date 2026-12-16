@@ -13,7 +13,7 @@ use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
 use zbus::MatchRule;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use super::DeviceError;
+use quickfiles_core::devices::DeviceError;
 
 const SERVICE: &str = "org.freedesktop.UDisks2";
 const MANAGER: &str = "/org/freedesktop/UDisks2";
@@ -48,7 +48,7 @@ fn forget_connection() {
 /// A device UDisks can give a file system or a partition table to: a disk,
 /// a partition, an unlocked encrypted volume.
 #[derive(Debug)]
-pub(super) struct Block {
+pub struct Block {
     object: OwnedObjectPath,
     /// Like `/dev/sdb1`
     pub device: PathBuf,
@@ -72,14 +72,14 @@ pub(super) struct Block {
 
 /// The hardware of a disk: a USB stick, an SSD, a disc reader...
 #[derive(Debug)]
-pub(super) struct Drive {
+pub struct Drive {
     pub removable: bool,
     pub optical: bool,
     can_power_off: bool,
 }
 
 /// Everything UDisks knows, read at once.
-pub(super) struct Snapshot {
+pub struct Snapshot {
     pub blocks: Vec<Block>,
     drives: HashMap<OwnedObjectPath, Drive>,
 }
@@ -156,7 +156,7 @@ impl Snapshot {
 
 /// Sends a message for each signal of UDisks, a disk plugged in or removed,
 /// mounted or unmounted, until the bus goes away.
-pub(super) fn listen(sender: Sender<()>) {
+pub fn listen(sender: Sender<()>) {
     let messages = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender(SERVICE)
@@ -183,7 +183,7 @@ pub(super) fn listen(sender: Sender<()>) {
 
 /// Mounts the file system on `device` where UDisks chooses, like
 /// `/run/media/<user>/<label>`, and returns that folder.
-pub(super) fn mount(device: &Path) -> Result<PathBuf, DeviceError> {
+pub fn mount(device: &Path) -> Result<PathBuf, DeviceError> {
     let snapshot = Snapshot::read()?;
     let block = snapshot.block(device).ok_or(DeviceError::NotFound)?;
     match &block.mount_points {
@@ -200,7 +200,7 @@ pub(super) fn mount(device: &Path) -> Result<PathBuf, DeviceError> {
 /// Unmounts the file system on `device`. When its drive can be powered off,
 /// like a USB stick, it also unmounts the other file systems on the drive,
 /// locks its encrypted volumes and powers it off, so that it can be pulled out.
-pub(super) fn eject(device: &Path) -> Result<(), DeviceError> {
+pub fn eject(device: &Path) -> Result<(), DeviceError> {
     let snapshot = Snapshot::read()?;
     let block = snapshot.block(device).ok_or(DeviceError::NotFound)?;
     let drive = snapshot.drive_path(block)

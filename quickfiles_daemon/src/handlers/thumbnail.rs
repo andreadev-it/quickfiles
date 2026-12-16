@@ -1,44 +1,15 @@
-#[cfg(all(unix, not(target_os = "macos")))]
-mod freedesktop_cache;
-#[cfg(target_os = "macos")]
-mod quick_look;
-#[cfg(windows)]
-mod windows_shell;
-
 use std::path::Path;
 use image::{ImageError, ImageReader, Limits};
 use quickfiles_core::files::{FileOpError, THUMBNAIL_SIZE, Thumbnail, ThumbnailError};
 use quickfiles_core::protocol::{RequestId, Response};
 use quickfiles_core::storage::Storage;
+use quickfiles_platform::thumbnails;
 
 /// About 50 megapixels in RGBA: bigger images would take too much memory to decode.
 const MAX_DECODING_BYTES: u64 = 200 * 1024 * 1024;
 
 pub fn thumbnail(id: RequestId, path: &Path, storage: &impl Storage) -> Response {
-    Response::Thumbnail { id, result: cached_thumbnail(path, storage) }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn cached_thumbnail(path: &Path, storage: &impl Storage) -> Result<Thumbnail, ThumbnailError> {
-    freedesktop_cache::thumbnail(path, || make_thumbnail(path, storage))
-}
-
-/// The thumbnail the system makes and caches, or ours for the images it can't read.
-#[cfg(any(target_os = "macos", windows))]
-fn cached_thumbnail(path: &Path, storage: &impl Storage) -> Result<Thumbnail, ThumbnailError> {
-    #[cfg(target_os = "macos")]
-    let system_thumbnail = quick_look::thumbnail(path);
-    #[cfg(windows)]
-    let system_thumbnail = windows_shell::thumbnail(path);
-    match system_thumbnail {
-        Err(ThumbnailError::UnsupportedFormat) => make_thumbnail(path, storage),
-        result => result,
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn cached_thumbnail(path: &Path, storage: &impl Storage) -> Result<Thumbnail, ThumbnailError> {
-    make_thumbnail(path, storage)
+    Response::Thumbnail { id, result: thumbnails::thumbnail(path, || make_thumbnail(path, storage)) }
 }
 
 fn make_thumbnail(path: &Path, storage: &impl Storage) -> Result<Thumbnail, ThumbnailError> {

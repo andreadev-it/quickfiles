@@ -4271,37 +4271,25 @@ dependencies = [
  "globset",
  "ignore",
  "interprocess",
- "libc",
  "log",
  "postcard",
  "schemars",
  "serde",
  "serde_json",
- "sysinfo 0.39.6",
  "thiserror 2.0.21",
  "trash",
  "uzers",
- "windows 0.62.2",
- "zbus",
 ]
 
 [[package]]
 name = "quickfiles_daemon"
 version = "0.5.0"
 dependencies = [
- "block2 0.6.2",
  "image",
  "interprocess",
  "log",
- "md-5 0.11.0",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-quick-look-thumbnailing",
- "png 0.18.1",
  "quickfiles_core",
- "windows 0.62.2",
+ "quickfiles_platform",
 ]
 
 [[package]]
@@ -4313,6 +4301,31 @@ dependencies = [
  "directories",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quickfiles_platform"
+version = "0.5.0"
+dependencies = [
+ "block2 0.6.2",
+ "image",
+ "libc",
+ "log",
+ "md-5 0.11.0",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-quick-look-thumbnailing",
+ "png 0.18.1",
+ "quickfiles_core",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "sysinfo 0.39.6",
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+ "zbus",
 ]
 
 [[package]]
@@ -4331,7 +4344,7 @@ dependencies = [
  "nucleo-matcher",
  "open",
  "quickfiles_core",
- "raw-window-handle",
+ "quickfiles_platform",
  "regex",
  "rust-embed",
  "schemars",
@@ -4340,7 +4353,6 @@ dependencies = [
  "thiserror 2.0.21",
  "usvg",
  "uuid",
- "windows 0.62.2",
 ]
 
 [[package]]
