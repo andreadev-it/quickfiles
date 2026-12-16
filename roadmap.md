@@ -16,6 +16,7 @@ This is a loose roadmap: not a fixed plan or a promise, but a list of what I wou
 - quickfiles as the system file chooser, the dialog other applications open to pick a file (through xdg-desktop-portal's `FileChooser` on Linux).
 - Folders sorted by size: by number of items, or by total size computed by the daemon (today they are sorted by name among themselves).
 - A log file for the app too, like the daemon's `daemon.log`.
+- Pickers: an action to open the chosen folder, file or marker in a new tab.
 - Command palette: show what each action does, taken from its documentation.
 - Command palette: entries for the actions that take arguments, like sorting by a given key.
 - Scroll margin around the current item, like Vim's `scrolloff` ([#1](https://github.com/andreadev-it/quickfiles/issues/1)).
