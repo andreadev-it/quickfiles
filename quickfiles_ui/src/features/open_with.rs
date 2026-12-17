@@ -1,5 +1,5 @@
 //! "Open with" (`O`): a picker of the applications that open the current
-//! file. Those used last for its extension come first, then the default one.
+//! file. The one used last for its extension comes first, then the default one.
 //! If the configuration asks for it, the system's own dialog opens instead.
 //!
 //! The functions of `quickfiles_platform::apps` block, so they run on threads
@@ -14,7 +14,7 @@ use quickfiles_platform::apps::{self, Application, AppsError, ParentWindow};
 use crate::components::{AppRoot, OrderStrategy, Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::images::{drop_image, render_image};
-use crate::features::recent::{RecentList, use_order};
+use crate::features::recent::RecentList;
 use crate::features::toasts::{ToastExtension, item_name};
 use crate::structs::{StateExtension, ThemeExtension, Toast};
 
@@ -25,7 +25,11 @@ const ICON_SIZE: Pixels = px(16.0);
 const RECENT_APPS: RecentList = RecentList::new("recent_apps", 200);
 
 pub enum Choice {
-    Application(Application),
+    Application {
+        app: Application,
+        /// The one chosen last for a file with the same extension
+        is_last_used: bool,
+    },
     /// Looks for another one in the system's dialog
     SystemDialog,
 }
@@ -45,7 +49,7 @@ impl OpenWithPicker {
         let frame = div().flex_none().size(ICON_SIZE).flex().items_center().justify_center();
         match choice {
             Choice::SystemDialog => frame.child(icon("dots-three").color(muted)),
-            Choice::Application(app) => match self.icons.get(&app.id) {
+            Choice::Application { app, .. } => match self.icons.get(&app.id) {
                 Some(image) => frame.child(img(image.clone()).size(ICON_SIZE)),
                 None => frame.when(self.icons_loaded, |el| el.child(icon("cube").color(muted))),
             },
@@ -62,7 +66,7 @@ impl PickerDelegate for OpenWithPicker {
 
     fn match_text(&self, choice: &Choice) -> String {
         match choice {
-            Choice::Application(app) => app.name.clone(),
+            Choice::Application { app, .. } => app.name.clone(),
             Choice::SystemDialog => "Other...".to_string(),
         }
     }
@@ -74,7 +78,11 @@ impl PickerDelegate for OpenWithPicker {
     fn render_item(&self, choice: &Choice, item_match: &FuzzyMatch, _: bool, _: &mut Window, cx: &mut App) -> AnyElement {
         let name = self.match_text(choice);
         let ranges = highlight_ranges(&name, &item_match.positions, 0);
-        let is_default = matches!(choice, Choice::Application(app) if app.is_default);
+        let tag = match choice {
+            Choice::Application { app, .. } if app.is_default => Some("default"),
+            Choice::Application { is_last_used: true, .. } => Some("last used"),
+            _ => None,
+        };
         div()
             .flex()
             .flex_row()
@@ -84,13 +92,13 @@ impl PickerDelegate for OpenWithPicker {
             .whitespace_nowrap()
             .child(self.render_icon(choice, cx))
             .child(highlighted_text(name, ranges, cx))
-            .when(is_default, |el| el.child(secondary_text(cx.theme()).child("default")))
+            .children(tag.map(|tag| secondary_text(cx.theme()).child(tag)))
             .into_any_element()
     }
 
     fn confirm(&mut self, choice: &Choice, window: &mut Window, cx: &mut App) {
         match choice {
-            Choice::Application(app) => open_in_background(self.file.clone(), app.clone(), cx),
+            Choice::Application { app, .. } => open_in_background(self.file.clone(), app.clone(), cx),
             Choice::SystemDialog => show_system_dialog(self.file.clone(), window, cx),
         }
     }
@@ -137,10 +145,13 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
     cx.spawn(async move |cx| {
         let result = on_own_thread(move || {
             let mut apps = apps::applications(&file)?;
-            let recent = RECENT_APPS.load();
-            // Stable: those never used stay in their order
-            apps.sort_by_cached_key(|app| use_order(&recent, &usage(&file, &app.id)));
-            Ok(apps)
+            let ids: Vec<&str> = apps.iter().map(|app| app.id.as_str()).collect();
+            let last_used = last_used(&RECENT_APPS.load(), &file, &ids);
+            if let Some(index) = last_used {
+                // Before the others, which stay in their order
+                apps[..=index].rotate_right(1);
+            }
+            Ok((apps, last_used.is_some()))
         }).await;
         let shown = weak_picker.update(cx, |picker, cx| {
             if let Err(e) = &result {
@@ -153,11 +164,17 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
                 // The dialog can still be chosen
                 picker.set_note(Some(message.into()), cx);
             }
-            let found = result.iter().flatten().cloned().map(Choice::Application);
-            picker.add_items(found.chain(apps::HAS_DIALOG.then_some(Choice::SystemDialog)).collect(), cx);
+            let mut choices = Vec::new();
+            if let Ok((apps, has_last_used)) = &result {
+                choices.extend(apps.iter().enumerate().map(|(index, app)| {
+                    Choice::Application { app: app.clone(), is_last_used: *has_last_used && index == 0 }
+                }));
+            }
+            choices.extend(apps::HAS_DIALOG.then_some(Choice::SystemDialog));
+            picker.add_items(choices, cx);
             picker.finish_loading(cx);
         });
-        if let (Ok(()), Ok(apps)) = (shown, result) {
+        if let (Ok(()), Ok((apps, _))) = (shown, result) {
             show_icons(weak_picker, apps, icon_side, cx).await;
         }
     }).detach();
@@ -222,6 +239,12 @@ fn usage(file: &Path, app_id: &str) -> String {
     format!("{extension}: {app_id}")
 }
 
+/// The place in `app_ids` of the application used last for the extension of
+/// `file`: one no longer there gives its place to the one used before it.
+fn last_used(recent: &[String], file: &Path, app_ids: &[&str]) -> Option<usize> {
+    recent.iter().find_map(|used| app_ids.iter().position(|id| *used == usage(file, id)))
+}
+
 fn show_system_dialog(file: PathBuf, window: &Window, cx: &mut App) {
     let closed = system_dialog(file.clone(), window);
     cx.spawn(async move |cx| {
@@ -265,5 +288,14 @@ mod tests {
         assert_eq!(usage("/b/Other.PNG"), usage("/a/photo.png"));
         assert_ne!(usage("/a/photo.jpg"), usage("/a/photo.png"));
         assert_eq!(usage("/a.b/Makefile"), usage("/a/README"));
+    }
+
+    #[test]
+    fn the_application_used_last_is_one_still_there() {
+        let recent = ["txt: editor", "png: gone", "png: paint", "png: viewer"].map(str::to_string);
+        let last_used = |file: &str, app_ids: &[&str]| last_used(&recent, Path::new(file), app_ids);
+        assert_eq!(last_used("a.png", &["viewer", "editor", "paint"]), Some(2));
+        assert_eq!(last_used("a.txt", &["viewer", "editor"]), Some(1));
+        assert_eq!(last_used("a.jpg", &["viewer", "editor", "paint"]), None);
     }
 }
