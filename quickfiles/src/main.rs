@@ -134,7 +134,7 @@ fn main() {
                 async {}
             }).detach();
 
-            let _window = cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
@@ -144,8 +144,14 @@ fn main() {
                     win.focus(&app_root.focus_handle(cx), cx);
                     app_root
                 },
-            )
-            .unwrap();
+            );
+            // Dropping the task would cancel the window
+            cx.spawn(async move |_| {
+                if let Err(e) = window.await {
+                    log::error!("The window could not be opened: {e:#}");
+                    std::process::exit(1);
+                }
+            }).detach();
         });
 }
 

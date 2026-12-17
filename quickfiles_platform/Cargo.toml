@@ -18,7 +18,7 @@ globset = "0.4.19"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 md-5 = "0.11.0"
 png = "0.18.1"
-resvg = { version = "0.46.0", default-features = false }
+resvg = { version = "0.49.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 xdg = "3.0.0"
 # Already built for GPUI, with the blocking API on top
