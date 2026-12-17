@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 use image::ImageFormat;
 use md5::{Digest, Md5};
 use quickfiles_core::files::{THUMBNAIL_SIZE, Thumbnail, ThumbnailError};
+use xdg::BaseDirectories;
 
 const SIZE_FOLDER: &str = "x-large";
 const _: () = assert!(THUMBNAIL_SIZE == 512, "SIZE_FOLDER must be the one of THUMBNAIL_SIZE");
@@ -21,7 +22,8 @@ const MTIME_KEY: &str = "Thumb::MTime";
 
 /// The saved thumbnail of `path`, or the one `make` creates, which is then saved.
 pub fn thumbnail(path: &Path, make: impl FnOnce() -> Result<Thumbnail, ThumbnailError>) -> Result<Thumbnail, ThumbnailError> {
-    let Some(entry) = cache_root().and_then(|root| Entry::new(path, &root)) else {
+    let cache = BaseDirectories::new().get_cache_home();
+    let Some(entry) = cache.and_then(|cache| Entry::new(path, &cache.join("thumbnails"))) else {
         return make();
     };
     if let Some(thumbnail) = entry.read() {
@@ -32,12 +34,6 @@ pub fn thumbnail(path: &Path, make: impl FnOnce() -> Result<Thumbnail, Thumbnail
         log::warn!("Could not save the thumbnail of {}: {e}", path.display());
     }
     Ok(thumbnail)
-}
-
-fn cache_root() -> Option<PathBuf> {
-    let xdg_cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
-    let cache = xdg_cache.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
-    Some(cache.join("thumbnails"))
 }
 
 /// The place of a file's thumbnail, and what identifies the version of the file it shows.
@@ -103,7 +99,7 @@ impl Entry {
 
 /// The `file://` URI of an absolute path, escaped like GLib does: its md5 must
 /// be the one other programs compute.
-pub fn file_uri(path: &Path) -> String {
+fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()/:@&=+$,".contains(&byte) {
