@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use quickfiles_core::files::Thumbnail;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Tree};
-use crate::icon_image::fit;
+use crate::images::fit;
 
 /// The folders with icons, each with the size of its images.
 pub struct IconFolders(Vec<(Size, PathBuf)>);
@@ -79,7 +79,7 @@ fn read(path: &Path, side: u32) -> Option<Thumbnail> {
     if path.extension().is_some_and(|extension| extension == "svg" || extension == "svgz") {
         draw(&bytes, side)
     } else {
-        Some(fit(&image::load_from_memory(&bytes).ok()?.into_rgba8(), side))
+        Some(fit(image::load_from_memory(&bytes).ok()?.into_rgba8(), side))
     }
 }
 

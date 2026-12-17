@@ -93,21 +93,19 @@ impl PickerDelegate for OpenWithPicker {
 }
 
 /// Asks which application to open `file` with, in the picker or in the
-/// system's dialog, as configured. Systems without a dialog use the picker.
+/// system's dialog, as configured. Without a dialog, it is the picker.
 pub fn open_with(file: PathBuf, window: &mut Window, cx: &mut App) {
     if cx.state().config.read(cx).open_with_dialog == OpenWithDialog::Default {
         show_picker(file, window, cx);
         return;
     }
-    window.spawn(cx, async move |cx| {
-        let has_dialog = on_own_thread(|| Ok(apps::has_dialog())).await.unwrap_or(false);
-        let _ = cx.update(|window, cx| {
-            if has_dialog {
-                show_system_dialog(file, window, cx);
-            } else {
-                show_picker(file, window, cx);
-            }
-        });
+    let closed = system_dialog(file.clone(), window);
+    window.spawn(cx, async move |cx| match closed.await {
+        Ok(()) => {}
+        Err(AppsError::NoDialog) => {
+            let _ = cx.update(|window, cx| show_picker(file, window, cx));
+        }
+        Err(e) => show_error(format!("Could not open {}", item_name(&file)), &file, e, cx),
     }).detach();
 }
 
@@ -133,35 +131,25 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
     let icon_side = f32::from(ICON_SIZE * window.scale_factor()).round() as u32;
     let weak_picker = picker.downgrade();
     cx.spawn(async move |cx| {
-        // Asked together: the system may take a while to say whether it has a dialog
-        let has_dialog = on_own_thread(|| Ok(apps::has_dialog()));
         let result = on_own_thread(move || apps::applications(&file)).await;
-        let apps = result.as_ref().cloned().unwrap_or_default();
         let shown = weak_picker.update(cx, |picker, cx| {
-            picker.add_items(apps.iter().cloned().map(Choice::Application).collect(), cx);
-        });
-        if shown.is_err() {
-            return;
-        }
-        let icons_picker = weak_picker.clone();
-        cx.spawn(async move |cx| show_icons(icons_picker, apps, icon_side, cx).await).detach();
-        let has_dialog = has_dialog.await.unwrap_or(false);
-        let _ = weak_picker.update(cx, |picker, cx| {
-            if let Err(e) = result {
-                log::error!("Could not get the applications: {e}");
+            if let Err(e) = &result {
                 let message = format!("Could not get the applications: {e}");
-                if !has_dialog {
+                log::error!("{message}");
+                if !apps::HAS_DIALOG {
                     picker.set_error(message, cx);
                     return;
                 }
                 // The dialog can still be chosen
                 picker.set_note(Some(message.into()), cx);
             }
-            if has_dialog {
-                picker.add_items(vec![Choice::SystemDialog], cx);
-            }
+            let found = result.iter().flatten().cloned().map(Choice::Application);
+            picker.add_items(found.chain(apps::HAS_DIALOG.then_some(Choice::SystemDialog)).collect(), cx);
             picker.finish_loading(cx);
         });
+        if let (Ok(()), Ok(apps)) = (shown, result) {
+            show_icons(weak_picker, apps, icon_side, cx).await;
+        }
     }).detach();
     picker
 }
@@ -205,7 +193,7 @@ fn open_in_background(file: PathBuf, app: Application, cx: &mut App) {
         let name = app.name.clone();
         let result = on_own_thread({
             let file = file.clone();
-            move || apps::open(&[file], &app)
+            move || apps::open(&file, &app)
         }).await;
         if let Err(e) = result {
             show_error(format!("Could not open {} with {name}", item_name(&file)), &file, e, cx);
@@ -214,16 +202,18 @@ fn open_in_background(file: PathBuf, app: Application, cx: &mut App) {
 }
 
 fn show_system_dialog(file: PathBuf, window: &Window, cx: &mut App) {
-    let parent = ParentWindow::new(window);
+    let closed = system_dialog(file.clone(), window);
     cx.spawn(async move |cx| {
-        let result = on_own_thread({
-            let file = file.clone();
-            move || apps::show_dialog(&file, parent)
-        }).await;
-        if let Err(e) = result {
+        if let Err(e) = closed.await {
             show_error(format!("Could not open {}", item_name(&file)), &file, e, cx);
         }
     }).detach();
+}
+
+/// Opens the system's dialog at once. The answer arrives when it's closed.
+fn system_dialog(file: PathBuf, window: &Window) -> impl Future<Output = Result<(), AppsError>> + use<> {
+    let parent = ParentWindow::new(window);
+    on_own_thread(move || apps::show_dialog(&file, parent))
 }
 
 fn show_error(message: String, file: &Path, error: AppsError, cx: &mut AsyncApp) {

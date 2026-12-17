@@ -2,7 +2,7 @@
 //! as a dialog is open: call them from a thread made for it, as on Windows
 //! they need to set it up.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use quickfiles_core::files::Thumbnail;
 use raw_window_handle::HasWindowHandle;
 use crate::system;
@@ -11,6 +11,8 @@ use crate::system;
 pub enum AppsError {
     #[error("{0} is no longer available")]
     NotFound(String),
+    #[error("the system has no dialog to choose the application")]
+    NoDialog,
     /// Any other error, as the system's message
     #[error("{0}")]
     System(String),
@@ -28,26 +30,35 @@ pub struct Application {
     pub(crate) icon: Option<String>,
 }
 
+/// Whether the system has a dialog to choose the application in. On Linux it
+/// depends on the desktop: only opening it can tell.
+pub const HAS_DIALOG: bool = system::apps::HAS_DIALOG;
+
 /// The applications for the type of `file`, the default one first. For a type
 /// without any, all those that open some type of file, by name.
 pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
-    system::apps::applications(file)
+    let mut apps = system::apps::applications(file)?;
+    // Stable: the others stay in the order of the system
+    apps.sort_by_key(|app| !app.is_default);
+    Ok(apps)
 }
 
 /// Passes to `on_icon` the icon of each application that has one, to fit in a
 /// square of `side` pixels.
-pub fn load_icons(apps: &[Application], side: u32, on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
-    system::apps::load_icons(apps, side, on_icon)
+pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
+    let load_icon = system::apps::icon_loader(side)?;
+    for app in apps {
+        match load_icon(app) {
+            Some(icon) => on_icon(app, icon),
+            None => log::debug!("No icon for {}", app.name),
+        }
+    }
+    Ok(())
 }
 
-/// Opens `files`, all of the type `app` was listed for.
-pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
-    system::apps::open(files, app)
-}
-
-/// Whether the system has a dialog to choose the application in.
-pub fn has_dialog() -> bool {
-    system::apps::has_dialog()
+/// Opens `file` with `app`, one of those listed for it.
+pub fn open(file: &Path, app: &Application) -> Result<(), AppsError> {
+    system::apps::open(file, app)
 }
 
 /// Lets the user choose the application in the system's dialog, which then

@@ -13,6 +13,7 @@ use image::ImageFormat;
 use md5::{Digest, Md5};
 use quickfiles_core::files::{THUMBNAIL_SIZE, Thumbnail, ThumbnailError};
 use xdg::BaseDirectories;
+use crate::images::thumbnail_of;
 
 const SIZE_FOLDER: &str = "x-large";
 const _: () = assert!(THUMBNAIL_SIZE == 512, "SIZE_FOLDER must be the one of THUMBNAIL_SIZE");
@@ -64,8 +65,7 @@ impl Entry {
             return None;
         }
         // Other programs may have saved it with another color type
-        let image = image::load_from_memory_with_format(&bytes, ImageFormat::Png).ok()?.into_rgba8();
-        Some(Thumbnail { width: image.width(), height: image.height(), rgba: image.into_raw() })
+        Some(thumbnail_of(image::load_from_memory_with_format(&bytes, ImageFormat::Png).ok()?.into_rgba8()))
     }
 
     fn write(&self, thumbnail: &Thumbnail) -> Result<(), Box<dyn Error>> {

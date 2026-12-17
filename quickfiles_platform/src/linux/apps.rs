@@ -20,6 +20,8 @@ use crate::apps::{Application, AppsError};
 /// How the portals name the window
 pub type ParentWindow = String;
 
+pub const HAS_DIALOG: bool = true;
+
 pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
     let (data_dirs, languages) = (data_dirs(), languages());
     let mimes = MimeTypes::read(&data_dirs);
@@ -55,28 +57,19 @@ fn opens_files(entry: &DesktopEntry) -> bool {
     entry.mime_type().is_some_and(|types| types.iter().any(|mime| !mime.is_empty() && !mime.starts_with("x-scheme-handler/")))
 }
 
-pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
+pub fn icon_loader(side: u32) -> Result<impl Fn(&Application) -> Option<Thumbnail>, AppsError> {
     let folders = IconFolders::find(env::home_dir().as_deref(), &data_dirs());
-    for app in apps {
-        match app.icon.as_deref().and_then(|icon| folders.load(icon, side)) {
-            Some(icon) => on_icon(app, icon),
-            None => log::debug!("No icon for {}", app.name),
-        }
-    }
-    Ok(())
+    Ok(move |app: &Application| folders.load(app.icon.as_deref()?, side))
 }
 
-pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
+pub fn open(file: &Path, app: &Application) -> Result<(), AppsError> {
     let languages = languages();
     let entry = installed(&data_dirs(), &languages)
         .into_iter()
         .find(|entry| entry.id() == app.id)
         .ok_or_else(|| AppsError::NotFound(app.name.clone()))?;
     let folder = entry.path().map(Path::new).filter(|folder| folder.is_dir());
-    for file in files {
-        start(&command(&entry, file, &languages).unwrap_or_default(), folder)?;
-    }
-    Ok(())
+    start(&command(&entry, file, &languages).unwrap_or_default(), folder)
 }
 
 /// Starts a program that outlives quickfiles.
@@ -95,10 +88,6 @@ fn start(command: &[OsString], folder: Option<&Path>) -> Result<(), AppsError> {
     // Until someone waits for it, a program that ended stays among the processes
     std::thread::spawn(move || child.wait());
     Ok(())
-}
-
-pub fn has_dialog() -> bool {
-    portal::is_available()
 }
 
 pub fn show_dialog(file: &Path, parent: ParentWindow) -> Result<(), AppsError> {

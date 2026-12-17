@@ -2,7 +2,7 @@
 //! dialog to choose one: Finder's "Open With" is a menu of its own.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 use block2::RcBlock;
@@ -16,13 +16,15 @@ use objc2_uniform_type_identifiers::UTTypeData;
 use quickfiles_core::files::Thumbnail;
 use raw_window_handle::RawWindowHandle;
 use crate::apps::{Application, AppsError};
-use crate::icon_image::fit;
+use crate::images::fit;
 
 /// The dialog it would belong to doesn't exist
 pub struct ParentWindow;
 
+pub const HAS_DIALOG: bool = false;
+
 /// How long to wait for macOS to say whether the application could open the
-/// files: one that starts slowly is not an error.
+/// file: one that starts slowly is not an error.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The ids are the paths of the applications: two copies of one, like two
@@ -41,26 +43,17 @@ pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
             urls = workspace.URLsForApplicationsToOpenContentType(unsafe { UTTypeData });
         }
         let mut seen = HashSet::new();
-        let mut apps: Vec<Application> = urls.iter()
+        Ok(urls.iter()
             .filter_map(|app| path_of(&app))
             .filter(|path| seen.insert(path.clone()))
             .map(|path| Application { is_default: default.as_deref() == Some(path.as_str()), name: display_name(&path), icon: None, id: path })
-            .collect();
-        // Stable: the others stay in the order of macOS
-        apps.sort_by_key(|app| !app.is_default);
-        Ok(apps)
+            .collect())
     })
 }
 
-pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
+pub fn icon_loader(side: u32) -> Result<impl Fn(&Application) -> Option<Thumbnail>, AppsError> {
     let workspace = NSWorkspace::sharedWorkspace();
-    for app in apps {
-        match autoreleasepool(|_| icon(&workspace, &app.id, side)) {
-            Some(icon) => on_icon(app, icon),
-            None => log::debug!("No icon for {}", app.name),
-        }
-    }
-    Ok(())
+    Ok(move |app: &Application| autoreleasepool(|_| icon(&workspace, &app.id, side)))
 }
 
 /// The icon of the application, drawn at the size closest to `side`.
@@ -73,16 +66,15 @@ fn icon(workspace: &NSWorkspace, path: &str, side: u32) -> Option<Thumbnail> {
     // SAFETY: an empty dictionary is valid properties
     let png = unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
     let image = image::load_from_memory_with_format(&png.to_vec(), ImageFormat::Png).ok()?.into_rgba8();
-    Some(fit(&image, side))
+    Some(fit(image, side))
 }
 
-pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
+pub fn open(file: &Path, app: &Application) -> Result<(), AppsError> {
     if !Path::new(&app.id).exists() {
         return Err(AppsError::NotFound(app.name.clone()));
     }
     autoreleasepool(|_| {
         let app_url = NSURL::fileURLWithPath(&NSString::from_str(&app.id));
-        let urls: Vec<Retained<NSURL>> = files.iter().map(|file| file_url(file)).collect();
         let (sender, receiver) = mpsc::sync_channel(1);
         let handler = RcBlock::new(move |_: *mut NSRunningApplication, error: *mut NSError| {
             // SAFETY: macOS passes a valid error, or null when there is none
@@ -90,7 +82,7 @@ pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
             let _ = sender.send(message);
         });
         NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_configuration_completionHandler(
-            &NSArray::from_retained_slice(&urls),
+            &NSArray::from_retained_slice(&[file_url(file)]),
             &app_url,
             &NSWorkspaceOpenConfiguration::configuration(),
             Some(&handler),
@@ -102,12 +94,8 @@ pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
     })
 }
 
-pub fn has_dialog() -> bool {
-    false
-}
-
 pub fn show_dialog(_: &Path, _: ParentWindow) -> Result<(), AppsError> {
-    Err(AppsError::System("macOS has no dialog to choose the application".to_string()))
+    Err(AppsError::NoDialog)
 }
 
 pub fn parent_window(_: Option<RawWindowHandle>) -> ParentWindow {

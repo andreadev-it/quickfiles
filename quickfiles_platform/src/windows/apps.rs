@@ -1,6 +1,6 @@
 //! The applications registered in the Windows Shell, and its "Open with" dialog.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use quickfiles_core::files::Thumbnail;
 use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
@@ -13,6 +13,8 @@ use crate::apps::{Application, AppsError};
 
 /// The handle of the window, as a number
 pub type ParentWindow = Option<isize>;
+
+pub const HAS_DIALOG: bool = true;
 
 /// For a type without any recommended, those Windows would offer for any file.
 pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
@@ -31,20 +33,16 @@ pub fn applications(file: &Path) -> Result<Vec<Application>, AppsError> {
         others.sort_by_key(|app| app.name.to_lowercase());
         return Ok(others);
     }
-    // Stable: the others stay in the order of Windows
-    recommended.sort_by_key(|app| !app.is_default);
     Ok(recommended)
 }
 
-pub fn load_icons(apps: &[Application], side: u32, mut on_icon: impl FnMut(&Application, Thumbnail)) -> Result<(), AppsError> {
-    let _com = init_com()?;
-    for app in apps {
-        match load_icon(app, side) {
-            Some(icon) => on_icon(app, icon),
-            None => log::debug!("No icon for {}", app.name),
-        }
-    }
-    Ok(())
+pub fn icon_loader(side: u32) -> Result<impl Fn(&Application) -> Option<Thumbnail>, AppsError> {
+    let com = init_com()?;
+    Ok(move |app: &Application| {
+        // COM stays initialized for as long as the icons are loaded
+        let _com = &com;
+        load_icon(app, side)
+    })
 }
 
 /// A Store app has an image in its package, the others have the icon of their program.
@@ -107,26 +105,20 @@ fn icon_location(handler: &IAssocHandler) -> Option<String> {
     }
 }
 
-pub fn open(files: &[PathBuf], app: &Application) -> Result<(), AppsError> {
+pub fn open(file: &Path, app: &Application) -> Result<(), AppsError> {
     let _com = init_com()?;
-    for file in files {
-        // The handlers can't leave the thread that listed them: it is looked for again
-        let handler = handlers(&extension(file))?
-            .into_iter()
-            .find(|handler| identify(handler).is_some_and(|(id, name)| id == app.id && name == app.name))
-            .ok_or_else(|| AppsError::NotFound(app.name.clone()))?;
-        // SAFETY: the path is a valid string, and no bind context is needed
-        unsafe {
-            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
-            let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
-            handler.Invoke(&data)?;
-        }
+    // The handlers can't leave the thread that listed them: it is looked for again
+    let handler = handlers(&extension(file))?
+        .into_iter()
+        .find(|handler| identify(handler).is_some_and(|(id, name)| id == app.id && name == app.name))
+        .ok_or_else(|| AppsError::NotFound(app.name.clone()))?;
+    // SAFETY: the path is a valid string, and no bind context is needed
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
+        let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
+        handler.Invoke(&data)?;
     }
     Ok(())
-}
-
-pub fn has_dialog() -> bool {
-    true
 }
 
 pub fn parent_window(window: Option<RawWindowHandle>) -> ParentWindow {

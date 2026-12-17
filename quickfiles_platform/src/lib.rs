@@ -8,7 +8,7 @@
 pub mod apps;
 pub mod devices;
 #[cfg(not(windows))]
-mod icon_image;
+mod images;
 pub mod thumbnails;
 
 #[cfg(target_os = "linux")]

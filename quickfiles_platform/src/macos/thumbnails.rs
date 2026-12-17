@@ -12,6 +12,7 @@ use objc2_core_foundation::CGSize;
 use objc2_foundation::{NSDictionary, NSError, NSString, NSURL};
 use objc2_quick_look_thumbnailing::{QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator, QLThumbnailRepresentation};
 use quickfiles_core::files::{FileOpError, THUMBNAIL_SIZE, Thumbnail, ThumbnailError};
+use crate::images::thumbnail_of;
 
 /// Quick Look's thumbnail, or the one `make` creates for the images it can't read.
 pub fn thumbnail(path: &Path, make: impl FnOnce() -> Result<Thumbnail, ThumbnailError>) -> Result<Thumbnail, ThumbnailError> {
@@ -29,7 +30,7 @@ fn quick_look_thumbnail(path: &Path) -> Result<Thumbnail, ThumbnailError> {
     let image = image::load_from_memory_with_format(&png, ImageFormat::Png)
         .map_err(|e| ThumbnailError::InvalidImage(e.to_string()))?
         .into_rgba8();
-    Ok(Thumbnail { width: image.width(), height: image.height(), rgba: image.into_raw() })
+    Ok(thumbnail_of(image))
 }
 
 /// Quick Look answers on another thread: this one waits for it.
