@@ -133,31 +133,35 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
     let icon_side = f32::from(ICON_SIZE * window.scale_factor()).round() as u32;
     let weak_picker = picker.downgrade();
     cx.spawn(async move |cx| {
+        // Asked together: the system may take a while to say whether it has a dialog
+        let has_dialog = on_own_thread(|| Ok(apps::has_dialog()));
         let result = on_own_thread(move || apps::applications(&file)).await;
-        let has_dialog = on_own_thread(|| Ok(apps::has_dialog())).await.unwrap_or(false);
         let apps = result.as_ref().cloned().unwrap_or_default();
+        let shown = weak_picker.update(cx, |picker, cx| {
+            picker.add_items(apps.iter().cloned().map(Choice::Application).collect(), cx);
+        });
+        if shown.is_err() {
+            return;
+        }
+        let icons_picker = weak_picker.clone();
+        cx.spawn(async move |cx| show_icons(icons_picker, apps, icon_side, cx).await).detach();
+        let has_dialog = has_dialog.await.unwrap_or(false);
         let _ = weak_picker.update(cx, |picker, cx| {
-            let mut choices = Vec::new();
-            match result {
-                Ok(apps) => choices.extend(apps.into_iter().map(Choice::Application)),
-                Err(e) => {
-                    log::error!("Could not get the applications: {e}");
-                    let message = format!("Could not get the applications: {e}");
-                    if !has_dialog {
-                        picker.set_error(message, cx);
-                        return;
-                    }
-                    // The dialog can still be chosen
-                    picker.set_note(Some(message.into()), cx);
+            if let Err(e) = result {
+                log::error!("Could not get the applications: {e}");
+                let message = format!("Could not get the applications: {e}");
+                if !has_dialog {
+                    picker.set_error(message, cx);
+                    return;
                 }
+                // The dialog can still be chosen
+                picker.set_note(Some(message.into()), cx);
             }
             if has_dialog {
-                choices.push(Choice::SystemDialog);
+                picker.add_items(vec![Choice::SystemDialog], cx);
             }
-            picker.add_items(choices, cx);
             picker.finish_loading(cx);
         });
-        show_icons(weak_picker, apps, icon_side, cx).await;
     }).detach();
     picker
 }
@@ -227,14 +231,14 @@ fn show_error(message: String, file: &Path, error: AppsError, cx: &mut AsyncApp)
     cx.toast(Toast::error(message).details(error.to_string()));
 }
 
-/// Runs `work` on a new thread.
-async fn on_own_thread<T: Send + 'static>(
+/// Starts `work` on a new thread at once, to be awaited when its answer is needed.
+fn on_own_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, AppsError> + Send + 'static,
-) -> Result<T, AppsError> {
+) -> impl Future<Output = Result<T, AppsError>> {
     let (sender, receiver) = async_channel::bounded(1);
     std::thread::spawn(move || {
         // Nobody waits for the answer when the app is closing
         let _ = sender.send_blocking(work());
     });
-    receiver.recv().await.unwrap_or(Err(AppsError::System("the system did not answer".to_string())))
+    async move { receiver.recv().await.unwrap_or(Err(AppsError::System("the system did not answer".to_string()))) }
 }

@@ -12,9 +12,11 @@ sysinfo = { version = "0.39.6", default-features = false, features = ["disk"] }
 thiserror = "2.0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+globset = "0.4.19"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 md-5 = "0.11.0"
 png = "0.18.1"
+resvg = { version = "0.46.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # Already built for GPUI, with the blocking API on top
 zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

@@ -103,7 +103,7 @@ impl Entry {
 
 /// The `file://` URI of an absolute path, escaped like GLib does: its md5 must
 /// be the one other programs compute.
-fn file_uri(path: &Path) -> String {
+pub fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()/:@&=+$,".contains(&byte) {

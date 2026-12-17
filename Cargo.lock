@@ -4308,6 +4308,7 @@ name = "quickfiles_platform"
 version = "0.5.0"
 dependencies = [
  "block2 0.6.2",
+ "globset",
  "image",
  "libc",
  "log",
@@ -4320,6 +4321,7 @@ dependencies = [
  "png 0.18.1",
  "quickfiles_core",
  "raw-window-handle",
+ "resvg",
  "serde",
  "serde_json",
  "sysinfo 0.39.6",
