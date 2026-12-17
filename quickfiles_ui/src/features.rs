@@ -19,6 +19,7 @@ pub mod icons;
 pub mod images;
 pub mod open_with;
 pub mod operations;
+pub mod recent;
 #[cfg(feature = "profiling")]
 pub mod profiling;
 

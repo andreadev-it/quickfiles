@@ -1,6 +1,6 @@
 //! "Open with" (`O`): a picker of the applications that open the current
-//! file, the default one first or, if the configuration asks for it, the
-//! system's own dialog.
+//! file. Those used last for its extension come first, then the default one.
+//! If the configuration asks for it, the system's own dialog opens instead.
 //!
 //! The functions of `quickfiles_platform::apps` block, so they run on threads
 //! of their own.
@@ -14,11 +14,15 @@ use quickfiles_platform::apps::{self, Application, AppsError, ParentWindow};
 use crate::components::{AppRoot, OrderStrategy, Picker, PickerDelegate, highlighted_text, icon, secondary_text};
 use crate::features::fuzzy::{FuzzyMatch, highlight_ranges};
 use crate::features::images::{drop_image, render_image};
+use crate::features::recent::{RecentList, use_order};
 use crate::features::toasts::{ToastExtension, item_name};
 use crate::structs::{StateExtension, ThemeExtension, Toast};
 
 /// A little larger than the other icons: those of the applications have more details
 const ICON_SIZE: Pixels = px(16.0);
+
+/// The applications used, each with the extension of the file (see `usage`)
+const RECENT_APPS: RecentList = RecentList::new("recent_apps", 200);
 
 pub enum Choice {
     Application(Application),
@@ -131,7 +135,13 @@ fn new_open_with_picker(file: PathBuf, window: &mut Window, cx: &mut App) -> Ent
     let icon_side = f32::from(ICON_SIZE * window.scale_factor()).round() as u32;
     let weak_picker = picker.downgrade();
     cx.spawn(async move |cx| {
-        let result = on_own_thread(move || apps::applications(&file)).await;
+        let result = on_own_thread(move || {
+            let mut apps = apps::applications(&file)?;
+            let recent = RECENT_APPS.load();
+            // Stable: those never used stay in their order
+            apps.sort_by_cached_key(|app| use_order(&recent, &usage(&file, &app.id)));
+            Ok(apps)
+        }).await;
         let shown = weak_picker.update(cx, |picker, cx| {
             if let Err(e) = &result {
                 let message = format!("Could not get the applications: {e}");
@@ -193,12 +203,23 @@ fn open_in_background(file: PathBuf, app: Application, cx: &mut App) {
         let name = app.name.clone();
         let result = on_own_thread({
             let file = file.clone();
-            move || apps::open(&file, &app)
+            move || {
+                apps::open(&file, &app)?;
+                RECENT_APPS.add(&usage(&file, &app.id));
+                Ok(())
+            }
         }).await;
         if let Err(e) = result {
             show_error(format!("Could not open {} with {name}", item_name(&file)), &file, e, cx);
         }
     }).detach();
+}
+
+/// Tells the use of an application for a type of file in the recent ones, like
+/// "png: org.gimp.GIMP". The files without an extension count as a type.
+fn usage(file: &Path, app_id: &str) -> String {
+    let extension = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    format!("{extension}: {app_id}")
 }
 
 fn show_system_dialog(file: PathBuf, window: &Window, cx: &mut App) {
@@ -231,4 +252,18 @@ fn on_own_thread<T: Send + 'static>(
         let _ = sender.send_blocking(work());
     });
     async move { receiver.recv().await.unwrap_or(Err(AppsError::System("the system did not answer".to_string()))) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_use_of_an_application_counts_for_the_extension() {
+        let usage = |file: &str| usage(Path::new(file), "app");
+        assert_eq!(usage("/a/photo.png"), "png: app");
+        assert_eq!(usage("/b/Other.PNG"), usage("/a/photo.png"));
+        assert_ne!(usage("/a/photo.jpg"), usage("/a/photo.png"));
+        assert_eq!(usage("/a.b/Makefile"), usage("/a/README"));
+    }
 }
