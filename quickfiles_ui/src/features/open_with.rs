@@ -43,7 +43,7 @@ impl OpenWithPicker {
             Choice::SystemDialog => frame.child(icon("dots-three").color(muted)),
             Choice::Application(app) => match self.icons.get(&app.id) {
                 Some(image) => frame.child(img(image.clone()).size(ICON_SIZE)),
-                None => frame.when(self.icons_loaded, |el| el.child(icon("question-mark").color(muted))),
+                None => frame.when(self.icons_loaded, |el| el.child(icon("cube").color(muted))),
             },
         }.into_any_element()
     }
