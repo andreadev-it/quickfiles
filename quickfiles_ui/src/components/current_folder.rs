@@ -173,6 +173,12 @@ impl CurrentFolder {
         self.close_search(cx);
         self.editing = None;
         ShownFolder::show(self, Some(path), true, cx);
+        // Already shown, like by another tab: no event will tell, but the current
+        // item, the order and the scroll are those of this tab
+        if self.shows_tab_folder(cx) {
+            self.restore_scroll(cx);
+            self.rebuild_items(cx);
+        }
     }
 
     /// Whether the shown folder is the tab's one: while the previous folder is
