@@ -121,6 +121,12 @@ pub fn reload_keymap(cx: &mut App) {
     });
 }
 
+/// Sets up a keymap without any key.
+#[cfg(test)]
+pub fn init_without_keys(cx: &mut App) {
+    cx.set_global(GlobalKeymap(Rc::default()));
+}
+
 /// The keys that run the action `name` from the focused element, like "g t". Requires `init`.
 pub fn keys_for_action(name: &str, window: &Window, cx: &App) -> Option<String> {
     let keymap = &cx.global::<GlobalKeymap>().0;

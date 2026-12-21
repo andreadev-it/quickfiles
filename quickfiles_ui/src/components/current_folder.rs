@@ -1188,3 +1188,34 @@ fn open_path(path: &Path, with: Option<String>, cx: &mut App) {
         cx.toast(Toast::error(format!("Could not open {}", item_name(path))).details(e.to_string()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use gpui::{TestAppContext, point};
+    use crate::features::tabs::TabExtension;
+    use crate::test_support::init_app;
+    use super::*;
+
+    #[gpui::test]
+    fn right_click_never_changes_the_selection(cx: &mut TestAppContext) {
+        init_app(&[("/one", &["a", "b", "c"])], cx);
+        let tab = cx.update(|cx| cx.get_cur_tab());
+        let view = cx.new(|cx| CurrentFolder::new(tab.clone(), cx));
+        cx.run_until_parked();
+        let cx = cx.add_empty_window();
+        for selected in [&[][..], &["a", "c"]] {
+            let selection: BTreeSet<PathBuf> = selected.iter().map(|name| Path::new("/one").join(name)).collect();
+            tab.update(cx, |tab, cx| tab.replace_selection(selection.clone(), cx));
+            for (index, name) in ["a", "b", "c"].into_iter().enumerate() {
+                cx.update(|window, cx| view.update(cx, |view, cx| {
+                    let item = view.items.read(cx)[index].clone();
+                    view.right_click_item(ItemRightClickedEvent { item, index, position: point(px(0.0), px(0.0)) }, window, cx);
+                }));
+                let current = cx.update(|_, cx| view.read(cx).selected_item(cx).map(|item| item.file_name().into_owned()));
+                assert_eq!(current.as_deref(), Some(name));
+                assert_eq!(cx.update(|_, cx| tab.read(cx).selection().clone()), selection);
+            }
+        }
+    }
+}

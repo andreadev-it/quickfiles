@@ -40,7 +40,14 @@ enum Connection {
     Connected(SendHalf),
     /// It couldn't be started: every request fails until the app closes
     Unavailable,
+    #[cfg(test)]
+    Fake(FakeDaemon),
 }
+
+/// Answers the requests in the tests, in place of the daemon; `None` as when
+/// it can't be reached.
+#[cfg(test)]
+pub type FakeDaemon = Rc<dyn Fn(Request) -> Option<Response>>;
 
 struct Daemon {
     connection: Connection,
@@ -78,9 +85,18 @@ pub fn connect() -> Connecting {
 
 /// The requests wait for `connecting` if it isn't made yet.
 pub fn init(connecting: Connecting, cx: &mut App) {
+    init_connection(Connection::Connecting(connecting), cx);
+}
+
+#[cfg(test)]
+pub fn init_fake(fake: FakeDaemon, cx: &mut App) {
+    init_connection(Connection::Fake(fake), cx);
+}
+
+fn init_connection(connection: Connection, cx: &mut App) {
     let jobs = cx.new(|_| Vec::new());
     cx.set_global(Daemon {
-        connection: Connection::Connecting(connecting),
+        connection,
         next_id: 0,
         pending: HashMap::new(),
         jobs,
@@ -274,6 +290,12 @@ async fn request(request_for: impl FnOnce(RequestId) -> Request, cx: &AsyncApp) 
 fn send_request(request_for: impl FnOnce(RequestId) -> Request, cx: &mut App) -> Option<Receiver<Response>> {
     connect_if_needed(cx);
     let daemon = cx.global_mut::<Daemon>();
+    #[cfg(test)]
+    if let Connection::Fake(fake) = &daemon.connection {
+        let (sender, receiver) = async_channel::unbounded();
+        let _ = sender.try_send(fake(request_for(0))?);
+        return Some(receiver);
+    }
     let Connection::Connected(sender) = &mut daemon.connection else {
         return None;
     };

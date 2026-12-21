@@ -100,3 +100,97 @@ impl Render for TabLayout {
             )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+    use gpui::{TestAppContext, px};
+    use crate::components::current_folder::SelectedItemChanged;
+    use crate::structs::{PathCacheEntry, TabData};
+    use crate::test_support::{FakeFolder, init_app};
+    use super::*;
+
+    const FOLDERS: &[FakeFolder] = &[("/one", &["a", "b", "c"]), ("/two", &["d", "e"])];
+
+    /// A tab opened on `path` with `selected` as the current item, not shown yet.
+    fn new_tab(path: &str, selected: Option<&str>, cx: &mut TestAppContext) -> Entity<TabData> {
+        let tab = cx.update(|cx| cx.update_state(|state, cx| state.add_tab(PathBuf::from(path), cx)));
+        tab.update(cx, |tab, cx| tab.select(selected.map(String::from), cx));
+        tab
+    }
+
+    fn activate(tab: &Entity<TabData>, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let id = tab.read(cx).id();
+            cx.set_cur_tab(&id);
+        });
+        cx.run_until_parked();
+    }
+
+    fn current_name(layout: &Entity<TabLayout>, cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| {
+            let item = layout.read(cx).cur_folder_view.read(cx).selected_item(cx);
+            item.map(|item| item.file_name().into_owned())
+        })
+    }
+
+    #[gpui::test]
+    fn each_tab_keeps_its_current_item_in_the_same_folder(cx: &mut TestAppContext) {
+        init_app(FOLDERS, cx);
+        let first = cx.update(|cx| cx.get_cur_tab());
+        let layout = cx.new(TabLayout::new);
+        cx.run_until_parked();
+        assert_eq!(current_name(&layout, cx).as_deref(), Some("a"));
+
+        // The preview and the status bar follow this event
+        let cur_folder = layout.read_with(cx, |layout, _| layout.cur_folder_view.clone());
+        let told = Rc::new(RefCell::new(None));
+        cx.update(|cx| {
+            let told = told.clone();
+            cx.subscribe(&cur_folder, move |_, SelectedItemChanged(item), _| {
+                *told.borrow_mut() = item.as_ref().map(|item| item.file_name().into_owned());
+            }).detach();
+        });
+        let second = new_tab("/one", Some("c"), cx);
+        activate(&second, cx);
+        assert_eq!(current_name(&layout, cx).as_deref(), Some("c"));
+        assert_eq!(told.borrow().as_deref(), Some("c"));
+
+        activate(&first, cx);
+        assert_eq!(current_name(&layout, cx).as_deref(), Some("a"));
+        assert_eq!(second.read_with(cx, |tab, _| tab.selected()).as_deref(), Some("c"));
+    }
+
+    #[gpui::test]
+    fn a_tab_on_another_folder_shows_its_current_item(cx: &mut TestAppContext) {
+        init_app(FOLDERS, cx);
+        let layout = cx.new(TabLayout::new);
+        cx.run_until_parked();
+        let tab = new_tab("/two", Some("e"), cx);
+        activate(&tab, cx);
+        assert_eq!(current_name(&layout, cx).as_deref(), Some("e"));
+    }
+
+    #[gpui::test]
+    fn each_tab_keeps_its_order_and_scroll_in_the_same_folder(cx: &mut TestAppContext) {
+        init_app(FOLDERS, cx);
+        let first = cx.update(|cx| cx.get_cur_tab());
+        let layout = cx.new(TabLayout::new);
+        cx.run_until_parked();
+        let tab = new_tab("/one", None, cx);
+        tab.update(cx, |tab, cx| {
+            tab.toggle_sort_reverse(cx);
+            tab.update_path_cache(PathBuf::from("/one"), PathCacheEntry { selected: None, scroll_offset: px(-10.0) });
+        });
+        activate(&tab, cx);
+        // Without a current item of its own, the tab gets the first in its order
+        assert_eq!(current_name(&layout, cx).as_deref(), Some("c"));
+
+        // Leaving the tab saves the scroll the panel had
+        activate(&first, cx);
+        let scroll = tab.read_with(cx, |tab, _| tab.path_cache_entry(Path::new("/one")).map(|entry| entry.scroll_offset));
+        assert_eq!(scroll, Some(px(-10.0)));
+    }
+}
