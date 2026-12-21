@@ -5,6 +5,7 @@ pub mod files;
 pub mod frecency;
 pub mod json;
 pub mod logging;
+pub mod names;
 pub mod paths;
 pub mod protocol;
 pub mod storage;
