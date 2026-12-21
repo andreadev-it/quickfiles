@@ -49,6 +49,28 @@ impl QuickItem {
     }
 }
 
+/// What an item is on its storage. `ItemType` tells only what the user can enter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    File,
+    Directory,
+    /// A symbolic link or, on Windows, a junction too
+    Link,
+    /// A pipe, a socket or a device: reading it may never end
+    Other,
+}
+
+/// What the daemon needs to know of an item to read it or copy it elsewhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemStat {
+    pub kind: ItemKind,
+    /// Size in bytes; it means something only for files
+    pub size: u64,
+    pub modified: Option<DateTime<Utc>>,
+    /// As `ItemDetails::mode`
+    pub mode: Option<u32>,
+}
+
 /// Who owns an item and who may use it, read only when asked for one item.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemDetails {

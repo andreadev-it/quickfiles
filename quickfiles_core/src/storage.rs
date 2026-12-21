@@ -4,11 +4,22 @@
 
 mod local;
 
-use std::io::{BufRead, Seek};
+use std::io::{BufRead, Seek, Write};
 use std::path::Path;
-use crate::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, WalkOptions, WalkedItem};
+use crate::files::{FileOpError, ItemDetails, ItemStat, LoadDirError, QuickItem, WalkOptions, WalkedItem};
 
 pub use local::LocalFs;
+
+pub trait FileReader: BufRead + Seek {}
+
+impl<T: BufRead + Seek> FileReader for T {}
+
+/// It can't seek: not every storage lets a file be written out of order.
+pub trait FileWriter: Write {
+    /// The file is complete only when this succeeds: dropping the writer hides the errors
+    /// of the last writes.
+    fn finish(self: Box<Self>) -> Result<(), FileOpError>;
+}
 
 pub trait Storage {
     /// The items of the folder at `path`, unsorted.
@@ -47,9 +58,19 @@ pub trait Storage {
     /// Deletes a file, or a folder with all its content, for good.
     fn delete(&self, path: &Path) -> Result<(), FileOpError>;
 
+    /// What the item at `path` is; a link is described, not its target. Unlike `inspect_item`,
+    /// it is meant to be asked for each file of a big folder.
+    fn stat(&self, path: &Path) -> Result<ItemStat, FileOpError>;
+
     /// Owner and permissions of the item at `path`; a link is inspected, not its target.
     fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError>;
 
     /// The content of the file at `path`, to read.
-    fn open_file(&self, path: &Path) -> Result<impl BufRead + Seek, FileOpError>;
+    fn open_file(&self, path: &Path) -> Result<Box<dyn FileReader>, FileOpError>;
+
+    /// Creates a file at `path` to write its content, in a folder that exists already.
+    /// An existing item at its place is an error, and stays as it is.
+    /// After an error, or without `FileWriter::finish`, the incomplete file stays: deleting
+    /// it is up to the caller.
+    fn create_file(&self, path: &Path) -> Result<Box<dyn FileWriter>, FileOpError>;
 }

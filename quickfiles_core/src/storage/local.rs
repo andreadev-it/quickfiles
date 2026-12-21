@@ -1,15 +1,15 @@
 use std::ffi::OsStr;
 use chrono::DateTime;
 use std::fs::{self, DirEntry, File, Metadata};
-use std::io::{BufRead, BufReader, ErrorKind, Seek};
+use std::io::{BufReader, BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::{WalkBuilder, WalkState};
-use crate::files::{FileOpError, ItemDetails, ItemType, LoadDirError, QuickItem, WalkOptions, WalkedItem};
-use super::Storage;
+use crate::files::{FileOpError, ItemDetails, ItemKind, ItemStat, ItemType, LoadDirError, QuickItem, WalkOptions, WalkedItem};
+use super::{FileReader, FileWriter, Storage};
 
 /// A walk hands over what it found when it has this many items...
 const WALK_BATCH_SIZE: usize = 2000;
@@ -174,13 +174,56 @@ impl Storage for LocalFs {
         remove_item(path)
     }
 
-    fn open_file(&self, path: &Path) -> Result<impl BufRead + Seek, FileOpError> {
-        Ok(BufReader::new(File::open(path)?))
+    fn open_file(&self, path: &Path) -> Result<Box<dyn FileReader>, FileOpError> {
+        Ok(Box::new(BufReader::new(File::open(path)?)))
+    }
+
+    fn create_file(&self, path: &Path) -> Result<Box<dyn FileWriter>, FileOpError> {
+        Ok(Box::new(BufWriter::new(File::create_new(path)?)))
+    }
+
+    fn stat(&self, path: &Path) -> Result<ItemStat, FileOpError> {
+        Ok(stat_from_metadata(&fs::symlink_metadata(path)?))
     }
 
     fn inspect_item(&self, path: &Path) -> Result<ItemDetails, FileOpError> {
         item_details(path)
     }
+}
+
+impl FileWriter for BufWriter<File> {
+    fn finish(mut self: Box<Self>) -> Result<(), FileOpError> {
+        Ok(self.flush()?)
+    }
+}
+
+fn stat_from_metadata(metadata: &Metadata) -> ItemStat {
+    let file_type = metadata.file_type();
+    let kind = if file_type.is_symlink() {
+        ItemKind::Link
+    } else if file_type.is_dir() {
+        ItemKind::Directory
+    } else if file_type.is_file() {
+        ItemKind::File
+    } else {
+        ItemKind::Other
+    };
+    ItemStat {
+        kind,
+        size: metadata.len(),
+        modified: metadata.modified().ok().map(DateTime::from),
+        mode: mode(metadata),
+    }
+}
+
+#[cfg(unix)]
+fn mode(metadata: &Metadata) -> Option<u32> {
+    Some(std::os::unix::fs::MetadataExt::mode(metadata))
+}
+
+#[cfg(not(unix))]
+fn mode(_: &Metadata) -> Option<u32> {
+    None
 }
 
 #[cfg(unix)]
@@ -196,7 +239,7 @@ fn item_details(path: &Path) -> Result<ItemDetails, FileOpError> {
         group: Some(uzers::get_group_by_gid(gid)
             .map(|group| group.name().to_string_lossy().into_owned())
             .unwrap_or_else(|| gid.to_string())),
-        mode: Some(metadata.mode()),
+        mode: mode(&metadata),
     })
 }
 
@@ -210,12 +253,13 @@ fn item_details(path: &Path) -> Result<ItemDetails, FileOpError> {
 /// Unreadable metadata leave the item as an empty file without dates.
 fn item_from_entry(entry: DirEntry) -> QuickItem {
     let metadata = entry.metadata().ok();
-    let is_dir = metadata.as_ref().is_some_and(|meta| meta.is_dir());
+    let stat = metadata.as_ref().map(stat_from_metadata);
+    let is_dir = stat.as_ref().is_some_and(|stat| stat.kind == ItemKind::Directory);
     QuickItem {
         path: entry.path(),
         item_type: if is_dir { ItemType::Directory } else { ItemType::File },
-        size: metadata.as_ref().map(|meta| meta.len()).unwrap_or_default(),
-        modified: metadata.as_ref().and_then(|meta| meta.modified().ok()).map(DateTime::from),
+        size: stat.as_ref().map(|stat| stat.size).unwrap_or_default(),
+        modified: stat.and_then(|stat| stat.modified),
         created: metadata.as_ref().and_then(|meta| meta.created().ok()).map(DateTime::from),
         hidden: is_hidden(&entry.file_name(), metadata.as_ref()),
     }
@@ -360,6 +404,7 @@ fn copy_item(from: &Path, to: &Path, on_file_copied: &dyn Fn()) -> Result<(), Fi
 
 #[cfg(test)]
 mod tests {
+    use std::io::SeekFrom;
     use super::*;
 
     /// An empty folder, removed when dropped.
@@ -450,6 +495,77 @@ mod tests {
 
         LocalFs.move_item(&file, &file, true, &|| {}).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "content");
+    }
+
+    #[test]
+    fn a_file_is_written_and_read_through_any_storage() {
+        let storage: &dyn Storage = &LocalFs;
+        let dir = TestDir::new("write");
+        let path = dir.0.join("file");
+
+        let mut writer = storage.create_file(&path).unwrap();
+        writer.write_all(b"some content").unwrap();
+        writer.finish().unwrap();
+
+        let mut reader = storage.open_file(&path).unwrap();
+        reader.seek(SeekFrom::Start(5)).unwrap();
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "content");
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_an_item() {
+        let dir = TestDir::new("write-existing");
+        let path = dir.0.join("file");
+        fs::write(&path, "content").unwrap();
+
+        assert_eq!(LocalFs.create_file(&path).err(), Some(FileOpError::AlreadyExists));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "content");
+        assert_eq!(LocalFs.create_file(&dir.0.join("missing/file")).err(), Some(FileOpError::NotFound));
+    }
+
+    #[test]
+    fn stat_tells_files_from_folders() {
+        let dir = TestDir::new("stat");
+        let file = dir.0.join("file");
+        fs::write(&file, "content").unwrap();
+
+        let stat = LocalFs.stat(&file).unwrap();
+        assert_eq!((stat.kind, stat.size), (ItemKind::File, 7));
+        assert!(stat.modified.is_some());
+        assert_eq!(stat.mode, LocalFs.inspect_item(&file).unwrap().mode);
+        assert_eq!(stat.mode.is_some(), cfg!(unix));
+        assert_eq!(LocalFs.stat(&dir.0).unwrap().kind, ItemKind::Directory);
+        assert_eq!(LocalFs.stat(&dir.0.join("missing")), Err(FileOpError::NotFound));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stat_describes_links_and_not_their_targets() {
+        let dir = TestDir::new("stat-links");
+        let (to_folder, broken, socket) = (dir.0.join("to-folder"), dir.0.join("broken"), dir.0.join("socket"));
+        std::os::unix::fs::symlink(&dir.0, &to_folder).unwrap();
+        std::os::unix::fs::symlink(dir.0.join("missing"), &broken).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+        assert_eq!(LocalFs.stat(&to_folder).unwrap().kind, ItemKind::Link);
+        assert_eq!(LocalFs.stat(&broken).unwrap().kind, ItemKind::Link);
+        assert_eq!(LocalFs.stat(&socket).unwrap().kind, ItemKind::Other);
+    }
+
+    /// Unlike symbolic links, junctions need no privileges.
+    #[cfg(windows)]
+    #[test]
+    fn stat_describes_junctions_and_not_their_targets() {
+        let dir = TestDir::new("stat-junction");
+        let (target, junction) = (dir.0.join("target"), dir.0.join("junction"));
+        fs::create_dir(&target).unwrap();
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&junction).arg(&target).output().unwrap();
+        assert!(made.status.success());
+
+        assert_eq!(LocalFs.stat(&junction).unwrap().kind, ItemKind::Link);
+        assert_eq!(LocalFs.stat(&target).unwrap().kind, ItemKind::Directory);
     }
 
     #[cfg(unix)]
