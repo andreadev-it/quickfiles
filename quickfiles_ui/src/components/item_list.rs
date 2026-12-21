@@ -26,7 +26,6 @@ pub struct ItemClickedEvent {
 pub struct ItemRightClickedEvent {
     pub item: QuickItem,
     pub index: usize,
-    pub modifiers: Modifiers,
     pub position: Point<Pixels>,
 }
 
@@ -253,7 +252,6 @@ impl RenderOnce for ItemList {
                             handler(ItemRightClickedEvent {
                                 item: right_clicked_item.clone(),
                                 index: idx,
-                                modifiers: evt.modifiers,
                                 position: evt.position,
                             }, window, cx);
                         }))

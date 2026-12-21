@@ -489,10 +489,8 @@ impl CurrentFolder {
         }
     }
 
-    /// Selects the item as a left click does, then opens its menu: the actions that apply to it.
     fn right_click_item(&mut self, evt: ItemRightClickedEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let click = ItemClickedEvent { item: evt.item.clone(), index: evt.index, modifiers: evt.modifiers, click_count: 1 };
-        self.click_item(click, window, cx);
+        self.select_index(evt.index, cx);
         let mut entries: Vec<(SharedString, Box<dyn Action>)> = Vec::new();
         if evt.item.is_dir() {
             entries.push(("Add marker".into(), Box::new(AddItemMarker)));
