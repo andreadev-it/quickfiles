@@ -22,6 +22,7 @@ use crate::features::toasts::ToastExtension;
 use crate::structs::Toast;
 use quickfiles_core::files::{FileOpError, ItemDetails, LoadDirError, QuickItem, Thumbnail, ThumbnailError, WalkBatch, WalkOptions};
 use quickfiles_core::protocol::{AppEvent, FileOp, JobStatus, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
+use quickfiles_platform::user::get_user_id;
 
 pub type ListDirResult = Result<Vec<QuickItem>, LoadDirError>;
 pub type FileOpResult = Result<(), FileOpError>;
@@ -315,7 +316,7 @@ fn connect_if_needed(cx: &mut App) {
 }
 
 fn connect_or_start() -> io::Result<Stream> {
-    let name = socket_name()?;
+    let name = socket_name(&get_user_id()?)?;
     if let Ok(stream) = Stream::connect(name.clone()) {
         return Ok(stream);
     }

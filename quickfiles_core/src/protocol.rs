@@ -16,15 +16,13 @@ const MAX_MESSAGE_LEN: u32 = 64 * 1024 * 1024;
 
 pub type RequestId = u64;
 
-/// The daemon's socket. Its name carries the version, so that a client never
-/// talks to a daemon of another build, like one still running after an update.
-/// In clean mode it also carries the name of the clean folder: each clean
-/// window has a daemon of its own, which shares no setting with the others.
-pub fn socket_name() -> io::Result<Name<'static>> {
+/// Different for each user, version and clean window: they never share a daemon.
+pub fn socket_name(user_id: &str) -> io::Result<Name<'static>> {
     let prefix = crate::paths::clean_root()
         .and_then(|root| root.file_name())
         .map_or("quickfiles".into(), |name| name.to_string_lossy());
-    let file_name = format!("{prefix}-{}.sock", env!("CARGO_PKG_VERSION"));
+    // After an update, the daemon of the old version may still be running
+    let file_name = format!("{prefix}-{user_id}-{}.sock", env!("CARGO_PKG_VERSION"));
     // macOS has no namespace for sockets: they need a file
     if GenericNamespaced::is_supported() {
         file_name.to_ns_name::<GenericNamespaced>()

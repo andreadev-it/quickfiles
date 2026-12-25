@@ -1,5 +1,4 @@
-//! What each operating system does in its own way: the disks, the thumbnails
-//! and the applications that open a file.
+//! What each operating system does in its own way.
 //!
 //! The public modules are the same on every system. They call `system`, the
 //! module of the one quickfiles is built for, whose submodules have the same
@@ -10,6 +9,7 @@ pub mod devices;
 #[cfg(not(windows))]
 mod images;
 pub mod thumbnails;
+pub mod user;
 
 #[cfg(target_os = "linux")]
 mod linux;

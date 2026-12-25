@@ -7,3 +7,4 @@ mod mime;
 mod portal;
 pub mod thumbnails;
 mod udisks;
+pub mod user;

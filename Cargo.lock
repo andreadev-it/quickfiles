@@ -4334,6 +4334,7 @@ dependencies = [
  "serde_json",
  "sysinfo 0.39.6",
  "thiserror 2.0.21",
+ "uzers",
  "windows 0.62.2",
  "xdg",
  "zbus 5.19.0",

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name, RecvHalf, SendHalf, Stream, prelude::*};
 use quickfiles_core::paths;
 use quickfiles_platform::devices;
+use quickfiles_platform::user::get_user_id;
 use quickfiles_core::protocol::{AppEvent, ProtocolError, Request, RequestId, Response, receive, send, socket_name};
 use quickfiles_core::storage::LocalFs;
 use crate::handlers::{self, ClientVisits};
@@ -30,17 +31,15 @@ const BROADCAST_INTERVAL: Duration = Duration::from_millis(300);
 /// In the data folder: the folders the users go to, for the frequent folders
 const VISITS_FILE: &str = "frequent_folders";
 
-/// Answers the clients until it has been idle for a while (a minute in release): no client
-/// connected and no request still being answered, like file operations left by a client that
-/// closed. Returns at once when a daemon of the same version is already running.
-/// In clean mode it removes the clean folder when it stops.
+/// Answers the clients until it has been idle for a while: no client connected and no
+/// request still being answered. Returns at once when the daemon is already running.
 pub fn run() -> io::Result<()> {
     if paths::clean_root().is_some() {
-        let result = serve(socket_name()?, CLEAN_IDLE_TIMEOUT, true, visits_file());
+        let result = serve(socket_name(&get_user_id()?)?, CLEAN_IDLE_TIMEOUT, true, visits_file());
         paths::remove_clean_root();
         return result;
     }
-    serve(socket_name()?, IDLE_TIMEOUT, true, visits_file())
+    serve(socket_name(&get_user_id()?)?, IDLE_TIMEOUT, true, visits_file())
 }
 
 fn visits_file() -> Option<PathBuf> {
